@@ -18,6 +18,7 @@ a{color:var(--hot)}
 header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 16px 12px}
 form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
 h1{display:flex;align-items:center;min-height:44px;font-size:24px;line-height:1.1;margin:0 8px 0 0;font-weight:650}
+h1 a{color:inherit;text-decoration:none}h1 a:hover{color:var(--hot)}
 label{display:grid;gap:3px;font-size:15px;color:var(--dim)}
 label>*{color:var(--ink);font-size:18px}
 .q{flex:1 1 220px}
@@ -69,7 +70,7 @@ dialog::backdrop{background:#000c}
 <body>
 <header>
 <form id="form">
-  <h1>Better NASA Image Library</h1>
+  <h1><a id="home" href="./" title="Reset the page">Better NASA Image Library</a></h1>
   <label class="q">Search<input id="q" type="search" placeholder="Anything" value="nebula"></label>
   <button class="btn go">Search</button>
   <label>Minimum size<select id="preset">
@@ -465,6 +466,12 @@ $('shape').onchange=$('rot').onchange=refilter;
 $('sort').onchange=()=>{save();S.limit=BATCH;scrollTo(0,0);render();if(!S.done)scan(S)};
 $('tagform').onsubmit=e=>{e.preventDefault();const t=$('tag').value;$('tag').value='';addTag(t)};
 $('y1').onchange=$('y2').onchange=start;
+/* The title puts every setting back to its default. Ctrl-click and the like still open a new tab. */
+$('home').onclick=e=>{
+  if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return;
+  e.preventDefault();clearTimeout(timer);
+  $('form').reset();$('tagform').reset();tags=[];setRatio();start();
+};
 function more(force){
   const s=S;
   if(!s||s.busy||s.done||s.err||(s.stop&&force!==true)) return;
