@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Better NASA Image Library</title>
-<link rel="icon" type="image/svg+xml" href="https://upload.wikimedia.org/wikipedia/commons/e/e5/NASA_logo.svg">
 <style>
 :root{color-scheme:dark;--bg:#000;--panel:#000;--line:#2e2e2e;--ink:#f5f5f5;--dim:#a8a8a8;--hot:#8fd0ff}
 *{box-sizing:border-box;min-width:0}
@@ -18,7 +17,7 @@ a{color:var(--hot)}
 [hidden]{display:none!important}
 header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 16px 12px}
 form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
-h1{display:flex;align-items:center;gap:10px;min-height:44px;font-size:24px;line-height:1.1;margin:0 8px 0 0;font-weight:650}h1 img{height:44px;width:auto;flex:none}
+h1{display:flex;align-items:center;min-height:44px;font-size:24px;line-height:1.1;margin:0 8px 0 0;font-weight:650}
 label{display:grid;gap:3px;font-size:15px;color:var(--dim)}
 label>*{color:var(--ink);font-size:18px}
 .q{flex:1 1 220px}
@@ -70,7 +69,7 @@ dialog::backdrop{background:#000c}
 <body>
 <header>
 <form id="form">
-  <h1><img src="https://upload.wikimedia.org/wikipedia/commons/e/e5/NASA_logo.svg" alt="" onerror="this.remove()">Better NASA Image Library</h1>
+  <h1>Better NASA Image Library</h1>
   <label class="q">Search<input id="q" type="search" placeholder="Anything" value="nebula"></label>
   <button class="btn go">Search</button>
   <label>Minimum size<select id="preset">
