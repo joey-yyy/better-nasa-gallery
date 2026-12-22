@@ -1,6 +1,6 @@
 # Better NASA Image Library
 
-Search NASA's image library and filter by minimum resolution, aspect ratio, shape, tags and year.
+Search NASA's image library and filter by minimum resolution, aspect ratio, shape, tags and year, or show only photos or only renders and graphics.
 
 **Site:** https://joey-yyy.github.io/better-nasa-gallery/
 

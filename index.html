@@ -100,6 +100,9 @@ dialog::backdrop{background:#000c}
   <label>Shape<select id="shape">
     <option value="any">Any shape</option><option value="land">Landscape</option><option value="port">Portrait</option>
   </select></label>
+  <label title="NASA doesn’t label this, so it’s judged from each image’s title, caption and tags">Type<select id="kind">
+    <option value="any">Any type</option><option value="photo">Photos only</option><option value="made">Renders and graphics</option>
+  </select></label>
   <div class="pair">
     <label>From year<input class="y" id="y1" type="number" min="1900" max="2100"></label><span>–</span>
     <label>To year<input class="y" id="y2" type="number" min="1900" max="2100"></label>
@@ -144,7 +147,7 @@ dialog::backdrop{background:#000c}
 {
 const $=id=>document.getElementById(id);
 const API='https://images-api.nasa.gov/search', PER=100, CAP=10000, BATCH=40, AHEAD=6;
-const KEY='nasa-finder-2', FIELDS=['q','preset','w','h','shape','y1','y2','sort'];
+const KEY='nasa-finder-2', FIELDS=['q','preset','w','h','shape','kind','y1','y2','sort'];
 
 let run=0;            // bumped on every new search, so stale requests are ignored
 let S=null;           // current search
@@ -194,13 +197,42 @@ async function countRow(it){
 }
 
 /* ---------- filter ---------- */
-const filt=()=>({w:+$('w').value||0,h:+$('h').value||0,shape:$('shape').value,rot:$('rot').checked,ratio:$('lock').checked&&+$('w').value>0&&+$('h').value>0?ratio:0});
+const filt=()=>({w:+$('w').value||0,h:+$('h').value||0,shape:$('shape').value,kind:$('kind').value,rot:$('rot').checked,ratio:$('lock').checked&&+$('w').value>0&&+$('h').value>0?ratio:0});
 const bigEnough=(d,f)=>(d.w>=f.w&&d.h>=f.h)||(f.rot&&d.h>=f.w&&d.w>=f.h);
 const shapeOk=(d,f)=>f.shape==='any'||(f.shape==='land'?d.w>d.h:d.h>d.w);
 /* Within 2%, so an image a few pixels off 16:9 still counts. */
 const near=(a,b)=>Math.abs(Math.log(a/b))<.02;
 const ratioOk=(d,f)=>!f.ratio||near(d.w/d.h,f.ratio)||(f.rot&&near(d.h/d.w,f.ratio));
 const passes=(it,f)=>bigEnough(it.dim,f)&&shapeOk(it.dim,f)&&ratioOk(it.dim,f);
+/* ---------- photo or computer-made ---------- */
+/* NASA has no field for this, so go by its wording. "Artist's concept" nearly always means the
+   image itself. "Logo" or "simulation" can just as well be a photo of one, so those have to be
+   what the title or caption says the image is, with no sign of a camera. */
+const ART=String.raw`(?:illustration|infographic|diagram|schematic|rendering|artwork|drawing|sketch|graphic|visuali[sz]ation|cutaway|concept (?:art|image|drawing))`,
+  MADE=String.raw`(?:${ART}|animation|simulation|computer (?:model|graphic|image|reconstruction)|conceptual (?:image|design|art\w*)|painting|poster|chart|graph|plot|simulated (?:image|view))`,
+  EMBLEM=String.raw`(?:logo|insignia|emblem|(?:crew|mission|expedition|STS-\d+|gemini \w+|apollo[- ]\w+|expedition \d+|crew-\d+) patch|decal)`,
+  SAYS=String.raw`(?:show|depict|illustrat|represent|compar|portray|explain|highlight|symboli)`;
+const rx=s=>new RegExp(s,'i');
+const isArtist=rx(String.raw`\bartist(?:ic|s)?(?:\W{0,2}s)?\W{1,2}(?:\w+ )?(?:concept(?:ion|ual)?s?|render\w*|rendition|impression|illustration|depiction|interpretation|drawing|view)\b`),
+  isCgi=rx(String.raw`\b(?:computer|digitally)[- ](?:generated|rendered|simulated|created|reconstruct\w+)\W+(?:[\w'’-]+\s+){0,2}?(?:image|view|scene|artist|perspective|illustration|render|graphic|model|picture|animation|drawing|version|depiction|visuali|map|of\b)|\b(?:frame|snapshot|still|image) (?:from|of) an? (?:computer |supercomputer )?simulation`),
+  isArt=rx(String.raw`\b(?:this|these)\s+(?:[\w-]+\s+){0,2}?${ART}s?\b(?:\W+(?:[\w-]+\s+){0,6}?${SAYS}|\W+of\b|\.)|\b(?:in|by|with) this (?:\w+ )?${ART}\b`),
+  isEmblem=rx(String.raw`^\W*(?:this is )?(?:the|this|an?)\s+(?:[\w-]+\s+){0,5}?(?:patch|insignia|emblem)\b(?:\W+for\b|\W+(?:was|is) designed|\W+${SAYS}|\W+reflect|\.)`),
+  madeTitle=rx(String.raw`\b(?:${ART}|poster|animation|computer reconstruction|crew (?:patch|insignia|emblem)|(?:STS-\d+|gemini \w+|apollo \w+|expedition \d+) patch)s?\b|^emblem -|\b${EMBLEM}\W*$|^${EMBLEM}\b|\bEMBLEM -`),
+  madeCaption=rx(String.raw`^\W*(?:[\w-]+:\s*)?(?:(?:this|these|the|an?|in this|in the)\s+)?(?:[\w-]+\s+){0,3}?(?:${MADE}|${EMBLEM})s?\b(?:\W+(?:[\w-]+\s+){0,2}?(?:of|for|from|is|was|by|design|${SAYS})|\W*$)|\b(?:this|these)\s+(?:[\w-]+\s+){0,2}?${MADE}s?\s+${SAYS}|\b(?:image|frame|still) from an animation`),
+  madeKeyword=rx(String.raw`^(?:.*\b)?(?:artist\W*s? (?:concept|illustration|rendering|impression)s?|illustrations?|infographics?|diagrams?|renderings?|artwork|sketch|cgi|computer[- ]generated.*|concept (?:art|illustration)|crew patch)$`),
+  camera=/\bphoto(?:s|graph\w*)?\b|\bposes?\b|\b(?:technician|worker|employee|visitor|student|painter|guest)s?\b|\bbackdropped\b|\bin the background\b|\b(?:is|are) (?:seen|shown|displayed|on display|hung|painted|being)\b.{0,60}\b(?:in|at|on|inside|outside)\b/i,
+  rehearsal=/\b(?:launch|countdown|count|flight|mission|landing|docking|integrated|team|recovery) simulat|\bsimulator\b/i,
+  footage=/\banimat/i,filmed=/\b(?:taken|took|acquired|captured|obtained|camera|movie|animations? (?:is|are) available)\b/i;
+function computerMade(d){
+  const t=d.title||'',
+    c=(d.description||'').replace(/<[^>]+>/g,' ').replace(/^\s*\S*\d\S*\s*\([^)]*\)\s*-*\s*/,'').replace(/^[A-Z .,]{6,}(?:, )?\w*\.?\s*[-–—]+\s*/,'').replace(/^\w+-S-\d+\s*(?:\([^)]*\))?\s*-+\s*/,'').trim(),top=c.slice(0,300);
+  if(isArtist.test(t)||isCgi.test(t)||isArtist.test(top)||isCgi.test(top)||isArt.test(top)||isEmblem.test(top)) return true;
+  if(camera.test(c)||rehearsal.test(t+' '+top)) return false;
+  if(footage.test(t+' '+top)&&filmed.test(c)) return false;      // real pictures played in sequence
+  return madeTitle.test(t)||madeCaption.test(top)||(d.keywords||[]).some(k=>madeKeyword.test(k.trim()));
+}
+const kindOk=(it,f)=>f.kind==='any'||(it.made??=computerMade(it.rec))===(f.kind==='made');
+
 /* "hubble" matches the tag "Hubble Space Telescope", but not "hubblesite". */
 const norm=t=>' '+t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
 const tagged=(it,list)=>list.every(t=>it.tags.some(k=>norm(k).includes(norm(t))));
@@ -523,7 +555,7 @@ function grow(){
 }
 /* Measure originals the current filter can't decide on yet. */
 async function settle(s){
-  const todo=s.items.filter(it=>!it.exact&&!it.failed&&!passes(it,filt()));
+  const todo=s.items.filter(it=>!it.exact&&!it.failed&&kindOk(it,filt())&&!passes(it,filt()));
   s.left=todo.length;
   let last=0;
   await pool(todo,12,async it=>{
@@ -559,7 +591,7 @@ const see=new IntersectionObserver(es=>es.forEach(async e=>{
 
 function render(){
   const s=S,f=filt();
-  let list=s.items.filter(it=>passes(it,f)||(s.unk&&it.failed));
+  let list=s.items.filter(it=>kindOk(it,f)&&(passes(it,f)||(s.unk&&it.failed)));
   const o=$('sort').value;
   if(o==='big') list.sort((a,b)=>b.dim.w*b.dim.h-a.dim.w*a.dim.h);
   if(o==='new') list.sort((a,b)=>a.when<b.when?1:a.when>b.when?-1:0);
@@ -575,7 +607,7 @@ function render(){
   else if(s.all!==null){
     out.push(el('span',{},el('b',{textContent:fmt(list.length)}),` found in the ${s.years.length&&s.mode==='new'?'newest':'first'} ${fmt(s.checked)} of ${fmt(s.all)} images`));
     if(s.busy) out.push(el('span',{textContent:s.left?`Measuring ${fmt(s.left)} originals…`:s.filling?'Checking for missed images…':s.years.length&&s.years[s.yi][0]===s.years[s.yi][1]?`Sorting ${s.years[s.yi][0]}…`:'Looking for more…'}),el('button',{type:'button',textContent:'Stop',onclick:()=>{s.stop=true}}));
-    const bad=s.items.filter(it=>it.failed&&!passes(it,f)).length;
+    const bad=s.items.filter(it=>it.failed&&kindOk(it,f)&&!passes(it,f)).length;
     if(bad) out.push(el('span',{},`${fmt(bad)} couldn’t be measured `,el('button',{type:'button',textContent:s.unk?'Hide them':'Show them',onclick:()=>{s.unk=!s.unk;render()}})));
   }
   if(s.saved&&!s.err) out.push(el('span',{textContent:'Using saved results'}));
@@ -709,7 +741,7 @@ $('form').onsubmit=e=>{e.preventDefault();clearTimeout(timer);start()};
 $('preset').onchange=()=>{const v=$('preset').value;if(v==='custom'){$('w').focus();return}[$('w').value,$('h').value]=v.split('x').map(n=>+n||'');setRatio();refilter()};
 $('w').oninput=$('h').oninput=resize;
 $('lock').onchange=()=>{if($('lock').checked)setRatio();refilter()};
-$('shape').onchange=$('rot').onchange=refilter;
+$('shape').onchange=$('kind').onchange=$('rot').onchange=refilter;
 $('sort').onchange=()=>{
   /* Download order and big "newest" searches are fetched differently, so switching to or from them starts over. */
   const to=$('sort').value;
