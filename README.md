@@ -1,6 +1,6 @@
 # Better NASA Image Library
 
-Search NASA's image library and ESA/Hubble's images together, and filter by minimum resolution, aspect ratio, shape, tags and year, or show only photos or only renders and graphics.
+Search NASA's image library and ESA/Hubble's images together, and filter by minimum resolution, aspect ratio, shape, tags and year, or show only one source, only photos or only renders and graphics.
 
 **Site:** https://joey-yyy.github.io/better-nasa-gallery/
 

@@ -113,6 +113,9 @@ dialog::backdrop{background:#000c}
   <label>Shape<select id="shape">
     <option value="any">Any shape</option><option value="land">Landscape</option><option value="port">Portrait</option>
   </select></label>
+  <label>Source<select id="source">
+    <option value="both">Both sources</option><option value="nasa">NASA only</option><option value="esa">ESA/Hubble only</option>
+  </select></label>
   <label title="NASA doesn’t label this, so it’s judged from each image’s title, caption and tags">Type<select id="kind">
     <option value="any">Any type</option><option value="photo">Photos only</option><option value="made">Renders and graphics</option>
   </select></label>
@@ -160,7 +163,7 @@ dialog::backdrop{background:#000c}
 {
 const $=id=>document.getElementById(id);
 const API='https://images-api.nasa.gov/search', PER=100, CAP=10000, BATCH=40, AHEAD=6;
-const KEY='nasa-finder-2', FIELDS=['q','preset','w','h','shape','kind','y1','y2','sort'];
+const KEY='nasa-finder-2', FIELDS=['q','preset','w','h','shape','source','kind','y1','y2','sort'];
 
 let run=0;            // bumped on every new search, so stale requests are ignored
 let S=null;           // current search
@@ -463,7 +466,6 @@ const esaLoad=()=>esaList||=(async()=>{
         jpg('screen',{rel:'alternate',width:Math.round(w*r),height:Math.round(h*r),size:screen}),jpg('thumb300y',{rel:'preview'})]};
   });
 })().catch(e=>{esaList=null;throw e});
-esaLoad().catch(()=>{});
 /* Like NASA's search, every word has to match. Plurals count, and words in the title rank highest. */
 const forms=w=>[...new Set([w,w+'s',w+'es',w+'e',w.replace(/(s|e)$/,''),w.replace(/es$/,''),w.replace(/y$/,'ies'),w.replace(/ies$/,'y')])].filter(x=>x.length>1||x===w).map(x=>` ${x} `);
 function esaFind(list,s){
@@ -663,7 +665,7 @@ async function showCache(){
 function start(skip){
   save();
   S?.ac.abort();
-  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),esa:null,esaN:0,esaErr:false,ac:new AbortController(),total:null,all:null,years:[],yi:0,want:0,win:new Map(),slack:null,opened:false,dirty:false,saved:false,skip:skip===true,filling:false,cut:false,top:null,rank:null,mode:$('sort').value,checked:0,items:[],seen:new Map(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
+  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),source:$('source').value,esa:null,esaN:0,esaErr:false,ac:new AbortController(),total:null,all:null,years:[],yi:0,want:0,win:new Map(),slack:null,opened:false,dirty:false,saved:false,skip:skip===true,filling:false,cut:false,top:null,rank:null,mode:$('sort').value,checked:0,items:[],seen:new Map(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
   $('cskip').checked=S.skip;
   drawTags();
   $('grid').replaceChildren();shown=[];scrollTo(0,0);render();
@@ -676,11 +678,15 @@ async function scan(s){
     await dimsReady;
     if(!s.esa){
       let list=[];
-      try{list=await Promise.race([esaLoad(),new Promise((_,no)=>setTimeout(()=>no(Error('slow')),8000))])}catch{s.esaErr=true}
+      if(s.source!=='nasa') try{list=await Promise.race([esaLoad(),new Promise((_,no)=>setTimeout(()=>no(Error('slow')),8000))])}catch{if(s.source==='esa')throw {esa:true};s.esaErr=true}
       if(s.id!==run) return;
       s.esa=esaFind(list,s);s.esaN=s.esa.length;
     }
     if(s.id!==run) return;
+    if(s.source==='esa'&&!s.done){           // the whole list is here, so there's nothing to ask NASA
+      if(s.mode==='down'){await loadCounts();if(s.id!==run) return;s.rank=new Map(counts)}
+      take(s,s.esa.splice(0),false);s.all=0;s.done=true;
+    }
     /* NASA treats several tags as "any of", so ask for the rarest one and check the rest here. */
     if(s.tags.length>1&&!s.tag){
       const n=await Promise.all(s.tags.map(t=>getPage(s,1,1,t)));
@@ -745,7 +751,7 @@ async function scan(s){
         else{if(r.total>CAP)s.cut=true;nextYear(s)}
       }
     }
-  }catch(e){ s.err=navigator.onLine===false?'You appear to be offline.':e.counts?'Couldn’t load the download counts.':e.rejected?'NASA rejected this search. Try different words.':'Couldn’t reach NASA’s image library.' }
+  }catch(e){ s.err=navigator.onLine===false?'You appear to be offline.':e.counts?'Couldn’t load the download counts.':e.esa?'Couldn’t load ESA/Hubble’s images.':e.rejected?'NASA rejected this search. Try different words.':'Couldn’t reach NASA’s image library.' }
   if(s.id!==run) return;
   if(!s.done&&!s.err&&s.page) keep(s,false);
   s.busy=false;render();requestAnimationFrame(grow);
@@ -971,7 +977,7 @@ $('sort').onchange=()=>{
   if(S.mode==='down'||to==='down'||((S.mode==='new')!==(to==='new')&&(S.all===null||S.all>CAP))) return start();
   save();S.limit=BATCH;scrollTo(0,0);render();if(!S.done)scan(S)};
 $('tagform').onsubmit=e=>{e.preventDefault();const t=$('tag').value;$('tag').value='';addTag(t)};
-$('y1').onchange=$('y2').onchange=start;
+$('source').onchange=$('y1').onchange=$('y2').onchange=start;
 $('con').onchange=()=>{
   try{$('con').checked?localStorage.removeItem(KEY+'-cache'):localStorage.setItem(KEY+'-cache','off')}catch{}
   showCache();
