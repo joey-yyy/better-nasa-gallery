@@ -291,7 +291,7 @@ function probeImage(url){
 /* Browsers can't open these, so read them here. NASA's servers cache one reply per address for
    everyone, and it lacks CORS headers if an ordinary link asked first. They ignore ?anything, but
    the same address with a letter escaped is cached separately, so try that one first. */
-const isTif=u=>/\.tiff?$/i.test(u);
+const isTif=u=>/\.tiff?$/i.test(u),isPsd=u=>/\.ps[bd]$/i.test(u);
 async function getTif(url,opt){
   let e;
   for(const u of [url.replace(/~orig(?=\.\w+$)/,'%7Eori%67'),url]) try{const r=await fetch(u,opt);if(r.ok) return r;e=Error('HTTP '+r.status)}catch(x){e=x}
@@ -314,6 +314,17 @@ async function probeTif(url){
     return t[256]&&t[257]?(t[274]>4?{w:t[257],h:t[256]}:{w:t[256],h:t[257]}):null;
   }catch{return null}
 }
+/* Photoshop files, PSD or the bigger PSB, start with their size. */
+async function probePsd(url){
+  try{
+    const r=await getTif(url,{headers:{Range:'bytes=0-25'},cache:'no-store'});
+    if(r.status!==206){r.body.cancel();return null}
+    const v=new DataView(await r.arrayBuffer());
+    return v.getUint32(0)===0x38425053?{w:v.getUint32(18),h:v.getUint32(14)}:null;
+  }catch{return null}
+}
+/* The biggest TIF that can be converted without using up the browser's memory. */
+const pngFrom=it=>it.links.filter(l=>isTif(l.url)&&!(l.w*l.h>12e7)&&!(l.size>6e8)).sort((a,b)=>b.orig-a.orig||b.w-a.w)[0];
 /* Runs in a worker: TIF in, PNG out, with every pixel and the color profile kept. */
 function tifWorker(){
   const no=why=>{throw Error(why)};
@@ -406,8 +417,15 @@ async function toPng(it){
   it.converting=true;let url,w;
   try{
     say('Starting…');await locate(it);
-    const r=await getTif(it.orig.url),total=+r.headers.get('Content-Length')||it.orig.size,parts=[];let n=0;
-    for(const rd=r.body.getReader();;){const x=await rd.read();if(x.done)break;parts.push(x.value);n+=x.value.length;say(total?`Downloading ${Math.min(99,n/total*100|0)}%`:'Downloading…')}
+    const from=pngFrom(it),parts=[];let n=0,total=from.size;
+    /* Big downloads can drop partway, so carry on from there. */
+    for(let drops=0;;) try{
+      const r=await getTif(from.url,n?{headers:{Range:`bytes=${n}-`}}:{});
+      if(n&&r.status!==206){n=0;parts.length=0}
+      if(!n) total=+r.headers.get('Content-Length')||total;
+      for(const rd=r.body.getReader();;){const x=await rd.read();if(x.done)break;parts.push(x.value);n+=x.value.length;say(total?`Downloading ${Math.min(99,n/total*100|0)}%`:'Downloading…')}
+      break;
+    }catch(e){if(++drops>6)throw e;await new Promise(z=>setTimeout(z,1000*drops))}
     say('Converting…');
     const buf=await new Blob(parts).arrayBuffer();
     url=URL.createObjectURL(new Blob([`(${tifWorker})()`],{type:'text/javascript'}));w=new Worker(url);
@@ -423,7 +441,7 @@ async function toPng(it){
 
 function measure(it){
   return it.job||=(async()=>{
-    const probe=u=>isTif(u)?probeTif(u):probeImage(u),url=it.orig.url;
+    const probe=u=>isTif(u)?probeTif(u):isPsd(u)?probePsd(u):probeImage(u),url=it.orig.url;
     let d=await probe(url);
     if(!d){await locate(it);if(it.orig.url!==url)d=await probe(it.orig.url)}
     if(d){Object.assign(it.orig,d);it.dim=d;it.exact=true;keepDim(it)}
@@ -457,12 +475,13 @@ const esaLoad=()=>esaList||=(async()=>{
     const had=new Set(d.images.map(i=>i[0]));
     d.images.unshift(...feed.Collections.filter(c=>!had.has(c.ID)).map(compact));
   }catch{}
-  return d.images.map(([id,title,desc,credit,date,tags,w,h,ext,size,large,screen])=>{
+  return d.images.map(([id,title,desc,credit,date,tags,w,h,ext,size,large,screen,more=[]])=>{
     const jpg=(dir,o)=>({href:`${ESACDN}${dir}/${id}.jpg`,render:'image',...o}),r=Math.min(1,1280/w);
     return {esa:true,title:norm(title),tags:norm(tags.join(' ')),text:norm([title,...tags,desc,credit,id].join(' ')),
       data:[{nasa_id:'esahubble:'+id,title,description:desc,date_created:date,center:'ESA/Hubble',photographer:credit,keywords:tags}],
       links:[{href:`${ESA}media/archives/images/original/${id}.${ext}`,render:'image',rel:'canonical',width:w,height:h,size},
         ...(large?[jpg('large',{rel:'alternate',width:w,height:h,size:large})]:[]),
+        ...more.map(([dir,ext,w,h,size])=>({href:`${ESA}media/archives/images/${dir}/${id}.${ext}`,render:'image',rel:'alternate',width:w,height:h,size})),
         jpg('screen',{rel:'alternate',width:Math.round(w*r),height:Math.round(h*r),size:screen}),jpg('thumb300y',{rel:'preview'})]};
   });
 })().catch(e=>{esaList=null;throw e});
@@ -863,7 +882,7 @@ function nav(){$('prev').disabled=at<1;$('next').disabled=at>=shown.length-1}
 async function open(i){
   at=i;const it=shown[i];if(!it) return;
   const pick=k=>it.links.find(l=>l.url.includes('~'+k+'.'));
-  const v=it.links.find(l=>l.url.includes('/screen/'))||pick('large')||pick('medium')||it.links.filter(l=>!isTif(l.url)).sort((a,b)=>b.orig-a.orig||b.w-a.w)[0]||it.links[0];
+  const v=it.links.find(l=>l.url.includes('/screen/'))||pick('large')||pick('medium')||it.links.filter(l=>!isTif(l.url)&&!isPsd(l.url)).sort((a,b)=>b.orig-a.orig||b.w-a.w)[0]||it.links[0];
   $('big').src='';$('big').src=v.url;$('big').alt=it.title;
   $('dt').textContent=it.title;$('dd').textContent=plain(it.desc).trim();
   $('dm').textContent=[it.date.slice(0,10),it.center,it.esa?'':it.by,bare(it)].filter(Boolean).join(' · ');
@@ -930,17 +949,17 @@ function sizes(it){
   $('ratio').replaceChildren(el('span',{textContent:'Aspect ratio'}),el('span',{style:'color:var(--ink)'},...(b?[el('small',{textContent:b}),'  ']:[]),a));
   countRow(it);
   const seen=new Set();
+  const png=pngFrom(it);
   $('sizes').replaceChildren(...[...it.links].sort((a,b)=>b.orig-a.orig||b.w-a.w).filter(l=>{
     if(l.thumb&&it.links.length>1) return false;
     const k=l.w+'x'+l.h+isTif(l.url);      // a JPG as big as the TIF is still worth offering
     if(l.w&&seen.has(k)) return false;seen.add(k);return true;
-  }).map(l=>{
-    const name=l.orig?'Original':(l.url.match(/~(\w+)\.\w+$|\/images\/(large|screen)\//)?.slice(1).find(Boolean)||'image').replace(/^./,c=>c.toUpperCase());
+  }).flatMap(l=>{
+    const name=l.orig?'Original':l.url.match(/publicationtiff(\d+)k/)?.[1].concat('K')||(/\/publication/.test(l.url)?'4K':'')||(l.url.match(/~(\w+)\.\w+$|\/images\/(large|screen)\//)?.slice(1).find(Boolean)||'image').replace(/^./,c=>c.toUpperCase());
     const ext=l.url.split('.').pop().toUpperCase();
-    return el('a',{href:l.url,target:'_blank',rel:'noopener',onclick:()=>hit(it),onauxclick:e=>{if(e.button===1)hit(it)}},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
+    const row=el('a',{href:l.url,target:'_blank',title:isPsd(l.url)?'A Photoshop file. Browsers can’t open it.':'',rel:'noopener',onclick:()=>hit(it),onauxclick:e=>{if(e.button===1)hit(it)}},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
+    return l!==png?[row]:[row,el('button',{type:'button',id:'topng',title:'Converts this TIF in your browser, with no loss of quality',onclick:()=>toPng(it)},el('span',{},name+' ',el('small',{textContent:'as PNG'})),el('span',{textContent:it.png||'Convert and save'}))];
   }));
-  /* Bigger ones could use up the browser's memory. */
-  if(it.orig&&isTif(it.orig.url)&&!(it.orig.w*it.orig.h>12e7)&&!(it.orig.size>6e8)) $('sizes').firstChild.after(el('button',{type:'button',id:'topng',title:'Converts the full-size TIF in your browser, with no loss of quality',onclick:()=>toPng(it)},el('span',{},'Original ',el('small',{textContent:'as PNG'})),el('span',{textContent:it.png||'Convert and save'})));
 }
 $('prev').onclick=()=>open(at-1);$('next').onclick=()=>open(at+1);$('close').onclick=()=>$('dlg').close();
 $('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').close()};

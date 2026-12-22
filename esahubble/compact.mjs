@@ -1,5 +1,6 @@
 /* One feed record as a short list: id, title, description, credit, date, tags, width, height,
-   original's file type, original's bytes, large JPG's bytes (0 if there is none), screen JPG's bytes. */
+   original's file type, original's bytes, large JPG's bytes (0 if there is none), screen JPG's bytes.
+   build.mjs adds one more to images without a large JPG: other versions, as [folder, file type, width, height, bytes]. */
 /* Categories look like "Local Universe : Galaxy : Type : Spiral". These parts only label the next one. */
 const FILLER = /^(unspecified|type|grouping|size|appearance|activity|morphology|phenomenon|component|technology|evolutionary stage|circumstellar material)$/i;
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', ndash: '–', mdash: '—', hellip: '…' };
