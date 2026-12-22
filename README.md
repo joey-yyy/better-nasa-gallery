@@ -12,4 +12,4 @@ Download counts come from a small Cloudflare Worker in `counter/`. It stores an 
 
 Images and data come from the [NASA Image and Video Library](https://images.nasa.gov) and [ESA/Hubble](https://esahubble.org). ESA/Hubble's images and texts are used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with the full credit shown with each image. This is an unofficial project, not affiliated with or endorsed by NASA or ESA.
 
-The link preview (`preview.jpg`) uses [PIA14417](https://images.nasa.gov/details/PIA14417), the Dumbbell Nebula seen by the Spitzer Space Telescope. Credit: NASA/JPL-Caltech/Harvard-Smithsonian CfA.
+The link preview (`preview-sombrero.jpg`) uses [heic2506a](https://esahubble.org/images/heic2506a/), the Sombrero Galaxy seen by Hubble, cropped and darkened with text added. Credit: ESA/Hubble & NASA, K. Noll ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
