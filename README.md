@@ -6,4 +6,6 @@ Search NASA's image library and filter by minimum resolution, aspect ratio, shap
 
 It's a single file, `index.html`, with no build step or dependencies. GitHub Pages serves it straight from the `main` branch.
 
+Download counts come from a small Cloudflare Worker in `counter/`. It stores an image ID and a number, nothing about visitors. To update it, run `npx wrangler deploy` in that folder.
+
 Images and data come from the [NASA Image and Video Library](https://images.nasa.gov). This is an unofficial project, not affiliated with or endorsed by NASA.

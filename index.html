@@ -37,11 +37,19 @@ label>*{color:var(--ink);font-size:18px}
 .tile span{position:absolute;inset:auto 0 0;padding:36px 10px 8px;text-align:left;font-size:15px;line-height:1.35;background:linear-gradient(transparent,#0009 40%,#000d);color:#fff}
 .tile b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
 .tile i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tile small{display:block;font-size:15px;color:#ccc}
+.tile small{display:flex;justify-content:space-between;gap:8px;font-size:15px;color:#ccc;white-space:nowrap}
+.tile em{display:flex;align-items:center;gap:4px;font-style:normal;color:#fff;font-variant-numeric:tabular-nums}.tile u{text-decoration:none}
+.tile svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 @media(max-width:700px){.tile{height:170px}}
 #foot{padding:24px 16px 48px;text-align:center;color:var(--dim)}
 #tags{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px 0;font-size:17px;color:var(--dim)}
 #tags form{gap:6px}#tag{width:190px;height:38px}#tags .btn{height:38px}
+#cache{position:relative;margin-left:auto;color:var(--ink)}
+#cache summary{display:flex;align-items:center;gap:6px;height:38px;list-style:none;white-space:nowrap}#cache summary::-webkit-details-marker{display:none}
+#cache>div{position:absolute;right:0;top:44px;z-index:3;width:min(340px,calc(100vw - 32px));padding:14px 16px;background:var(--panel);border:1px solid var(--dim);border-radius:8px}
+#cache p{margin:0 0 6px}#cache p:last-child{margin:12px 0 0;font-size:15px;color:var(--dim)}#cache .chk{height:auto;padding:8px 0;font-size:17px}
+#cache .btn:disabled{opacity:.5;cursor:default}
+@media(max-width:700px){#cache{margin-left:0}#cache>div{right:auto;left:0}}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{min-height:34px;padding:4px 12px;border:1px solid var(--line);border-radius:17px;background:var(--panel);color:var(--ink);font-size:16px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
 .chip:hover{border-color:var(--dim)}.chip small{color:var(--dim);font-size:15px}
@@ -55,8 +63,8 @@ dialog::backdrop{background:#000c}
 .info p{margin:0 0 10px;max-width:70ch;overflow-wrap:anywhere;white-space:pre-line}.meta{color:var(--dim);font-size:16px}
 #sizes a{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;font-variant-numeric:tabular-nums}
 #sizes a:hover{text-decoration:underline}#sizes small{color:var(--dim);font-size:15px}
-#ratio{display:flex;justify-content:space-between;gap:12px;margin:0;padding:10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
-#ratio span,#ratio small{color:var(--dim)}#ratio small{font-size:15px}
+#ratio,#count{display:flex;justify-content:space-between;gap:12px;margin:0;padding:10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+#ratio span,#ratio small,#count span{color:var(--dim)}#ratio small{font-size:15px}
 #meta{font-size:16px;line-height:1.35}
 #meta h3,#meta summary{margin:0;padding:18px 0 6px;font-size:18px;font-weight:600}
 #meta summary{padding:10px 0;cursor:pointer;border-top:1px solid var(--line)}#meta summary small{color:var(--dim);font-weight:400}
@@ -97,7 +105,7 @@ dialog::backdrop{background:#000c}
     <label>To year<input class="y" id="y2" type="number" min="1900" max="2100"></label>
   </div>
   <label>Sort<select id="sort">
-    <option value="rel">Best match</option><option value="big">Largest first</option><option value="new" selected>Newest first</option>
+    <option value="rel">Best match</option><option value="big">Largest first</option><option value="new" selected>Newest first</option><option value="down">Most downloaded</option>
   </select></label>
   <label class="chk"><input id="rot" type="checkbox">Allow rotated</label>
 </form>
@@ -108,6 +116,16 @@ dialog::backdrop{background:#000c}
   <div class="chips" id="active"></div>
   <span id="clabel" hidden>Common in these results</span>
   <div class="chips" id="common"></div>
+  <details id="cache">
+    <summary class="btn">Saved results: <b id="csize">…</b></summary>
+    <div>
+      <p id="cinfo"></p>
+      <label class="chk"><input id="con" type="checkbox" checked>Save results in this browser</label>
+      <label class="chk"><input id="cskip" type="checkbox">Don’t use them for this search</label>
+      <button class="btn" type="button" id="cclear">Clear saved results</button>
+      <p>Saved results make repeat searches faster. NASA is still asked for new images. Your browser stores the pictures themselves separately.</p>
+    </div>
+  </details>
 </div>
 <div id="status" role="status"></div>
 <main id="grid"></main>
@@ -118,7 +136,7 @@ dialog::backdrop{background:#000c}
   <img id="big" alt="">
   <div class="info">
     <div><h2 id="dt"></h2><p class="meta" id="dm"></p><p id="dd"></p><div class="chips" id="dtags"></div><p><a id="dl" target="_blank" rel="noopener">View on images.nasa.gov</a></p></div>
-    <div><p id="ratio"></p><div id="sizes"></div><div id="meta"></div></div>
+    <div><p id="ratio"></p><p id="count" hidden></p><div id="sizes"></div><div id="meta"></div></div>
   </div>
 </dialog>
 
@@ -140,6 +158,40 @@ const https=u=>u.replace(/^http:/,'https:').replace(/[ +#?]/g,encodeURIComponent
 const plain=t=>/[<&]/.test(t)?new DOMParser().parseFromString(t.replace(/<br\b[^>]*>|<\/p>/gi,'\n'),'text/html').body.textContent:t;
 const bytes=b=>!b?'':b>=1e6?(b/1e6).toFixed(b<1e7?1:0)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+
+/* ---------- download counts ---------- */
+const COUNTS='https://nasa-gallery-downloads.joey-yyy.workers.dev/';   // the Worker in /counter
+let counts=null;                         // image ID -> downloads, once loaded
+const hits=new Set();                    // counted this visit, so repeat clicks don't add up
+function loadCounts(){
+  return loadCounts.job||=fetch(COUNTS).then(r=>{if(!r.ok) throw 0;return r.json()})
+    .then(o=>{counts=new Map(Object.entries(o));showCounts()})
+    .catch(()=>{loadCounts.job=null;throw Object.assign(new Error,{counts:true})});
+}
+async function hit(it){
+  if(hits.has(it.id)) return;
+  hits.add(it.id);
+  try{
+    const r=await fetch(COUNTS,{method:'POST',body:it.id,keepalive:true});
+    if(!r.ok) throw 0;
+    (counts||=new Map).set(it.id,await r.json());showCounts();
+  }catch{hits.delete(it.id)}
+}
+/* The corner of a thumbnail: one total per image, whichever size was downloaded. */
+function badge(it){
+  const e=it.el.querySelector('em'),n=counts?.get(it.id)||0;
+  e.hidden=!counts;e.title=`${fmt(n)} download${n===1?'':'s'}`;e.lastChild.textContent=fmt(n);
+}
+function showCounts(){
+  S?.items.forEach(it=>{if(it.el)badge(it)});
+  if($('dlg').open&&shown[at]) countRow(shown[at]);
+}
+async function countRow(it){
+  const put=n=>{$('count').hidden=n==null;$('count').replaceChildren(el('span',{textContent:'Downloads'}),fmt(n||0))};
+  put(counts?counts.get(it.id)||0:null);
+  if(!counts||counts.has(it.id)||counts.size<2000) return;
+  try{const n=await(await fetch(COUNTS+'?id='+encodeURIComponent(it.id))).json();counts.set(it.id,n);if(shown[at]===it)put(n)}catch{}
+}
 
 /* ---------- filter ---------- */
 const filt=()=>({w:+$('w').value||0,h:+$('h').value||0,shape:$('shape').value,rot:$('rot').checked,ratio:$('lock').checked&&+$('w').value>0&&+$('h').value>0?ratio:0});
@@ -192,7 +244,7 @@ function measure(it){
     const url=it.orig.url;
     let d=await probe(url);
     if(!d){await locate(it);if(it.orig.url!==url)d=await probe(it.orig.url)}
-    if(d){Object.assign(it.orig,d);it.dim=d;it.exact=true}
+    if(d){Object.assign(it.orig,d);it.dim=d;it.exact=true;keepDim(it)}
     else it.failed=true;
   })();
 }
@@ -211,16 +263,16 @@ function locate(it){
 }
 async function pool(list,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<list.length)await fn(list[i++])}))}
 
-async function getPage(s,page,size=PER,tag=s.tag,center=''){
+async function getPage(s,page,size=PER,tag=s.tag,more={}){
   const p=new URLSearchParams({media_type:'image',page_size:size,page});
   /* NASA rejects a straight ' in keywords, and finds nothing for a curly one in q. */
   if(tag)p.set('keywords',tag.replace(/'/g,'’'));
   if(s.q)p.set('q',s.q.replace(/[‘’]/g,"'").replace(/[“”]/g,'"')); 
   const [from,to]=s.years[s.yi]||[s.y1,s.y2];
-  if(from)p.set('year_start',from); if(to)p.set('year_end',to); if(center)p.set('center',center);
+  if(from)p.set('year_start',from); if(to)p.set('year_end',to); for(const k in more)p.set(k,more[k]);
   for(let k=0;;k++){
     try{
-      const r=await fetch(API+'?'+p,{signal:s.ac.signal});
+      const r=await fetch(API+'?'+p,{signal:s.ac.signal,cache:s.skip?'no-store':'default'});
       if(page>1&&(r.status===400||r.status===404)) return {items:[],total:s.total||0};
       if(!r.ok) throw Object.assign(new Error('NASA returned error '+r.status),{rejected:r.status===400});
       const c=(await r.json()).collection;
@@ -254,15 +306,17 @@ function yearList(y1,y2){
    and skip others. Ask again center by center, in big pages, for what was missed. This also
    gets past the 10,000 limit in the busiest years. */
 const CENTERS=['HQ','KSC','JSC','MSFC','JPL','GSFC','ARC','AFRC','GRC','LARC','LRC','SSC','MAF','WFF','WSTF','DFRC'];
-const missing=s=>s.want-(s.checked-s.base);
+const missing=s=>s.want-s.win.size;
+/* How many NASA may leave out before it's worth another look. After saved results, that's as many as last time. */
+const slack=s=>s.slack??s.want*.002;
 async function fill(s){
   let list=CENTERS;
-  for(let round=0;round<2&&missing(s)>s.want*.002;round++){
+  for(let round=0;round<2&&missing(s)>slack(s);round++){
     const again=[],size=round?700:1000;   // a new size, or the browser would reuse its cached pages
     const jobs=list.map(c=>[c,1]);          // grows as big centers turn up
     await pool(jobs,AHEAD,async([c,p])=>{
-      if(s.id!==run||s.stop||missing(s)<=0) return;
-      const r=await getPage(s,p,size,s.tag,c);
+      if(s.id!==run||s.stop||missing(s)<=(s.slack??0)) return;
+      const r=await getPage(s,p,size,s.tag,{center:c});
       if(s.id!==run) return;
       take(s,r.items);render();
       if(p===1&&r.total>size){
@@ -275,15 +329,107 @@ async function fill(s){
   }
   if(missing(s)>s.want*.01) s.cut=true;
 }
-function take(s,items){
-  for(const raw of items){const it=parse(raw);if(it&&!s.seen.has(it.id)){s.seen.add(it.id);s.checked++;if(tagged(it,s.tags))s.items.push(it)}}
+function take(s,items,own=true){
+  for(const raw of items){
+    let it=parse(raw);if(!it) continue;
+    if(s.seen.has(it.id)) it=s.seen.get(it.id);
+    else{
+      const d=!it.exact&&!s.skip&&dims[it.id];
+      if(d){[it.orig.w,it.orig.h]=d;it.dim={w:d[0],h:d[1]};it.exact=true}
+      s.seen.set(it.id,it);s.checked++;if(tagged(it,s.tags))s.items.push(it);
+    }
+    if(own) s.win.set(it.id,it);      // everything in this search or year, for saving
+  }
+}
+
+/* ---------- saved results ---------- */
+/* Finished searches, and each year of a "newest" search, are kept compressed in IndexedDB.
+   Before reusing one, ask NASA for its current total: if that grew, show the saved images at
+   once and look for the new ones. Everything is fetched afresh after 30 days, as NASA
+   sometimes edits or removes images. */
+const DAY=864e5,MAXAGE=30*DAY,MAXSIZE=200e6,DIMS='#dims';
+const idb=()=>idb.p||=new Promise((ok,no)=>{
+  const q=indexedDB.open('nasa-finder',1);
+  q.onupgradeneeded=()=>{q.result.createObjectStore('meta',{keyPath:'key'});q.result.createObjectStore('data')};
+  q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);
+});
+async function tx(mode,fn){
+  const t=(await idb()).transaction(['meta','data'],mode),q=fn(t.objectStore('meta'),t.objectStore('data'));
+  return new Promise((ok,no)=>{t.oncomplete=()=>ok(q?.result);t.onerror=t.onabort=()=>no(t.error)});
+}
+const zip=o=>new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+const unzip=b=>new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+let wiped=0;           // bumped when cleared, so a save already under way is dropped
+async function put(key,value,info){
+  const at=wiped,data=await zip(value);
+  if(at!==wiped||!$('con').checked) return;
+  await tx('readwrite',(m,d)=>{m.put({key,size:data.byteLength,used:Date.now(),...info});d.put(data,key)});
+  /* Over the limit: drop what was used longest ago. */
+  const all=(await tx('readonly',m=>m.getAll())).sort((a,b)=>a.used-b.used);
+  let sum=all.reduce((n,x)=>n+x.size,0);
+  for(const x of all){if(sum<=MAXSIZE)break;if(x.key===key||x.key===DIMS)continue;sum-=x.size;await tx('readwrite',(m,d)=>{m.delete(x.key);d.delete(x.key)})}
+  showCache();
+}
+const get=async key=>{const b=await tx('readonly',(m,d)=>d.get(key));return b&&unzip(b)};
+
+/* Sizes measured by loading an original, so it's only ever done once. */
+let dims={},dimTimer;
+const dimsReady=get(DIMS).then(d=>{dims={...d,...dims}}).catch(()=>{});
+function keepDim(it){
+  if(!$('con').checked||S?.skip) return;
+  dims[it.id]=[it.dim.w,it.dim.h];
+  clearTimeout(dimTimer);dimTimer=setTimeout(()=>put(DIMS,dims,{}).catch(()=>{}),1500);
+}
+
+const caching=s=>$('con').checked&&!s.skip&&s.mode!=='down';
+const keyOf=s=>JSON.stringify([s.q.toLowerCase(),s.tag.toLowerCase(),...(s.years[s.yi]||[s.y1,s.y2]).map(String)]);
+/* Load what's saved for this search or year. True if that's all of it. */
+async function reopen(s){
+  if(!caching(s)) return false;
+  try{
+    const key=keyOf(s),e=await tx('readonly',m=>m.get(key)),now=Date.now();
+    if(!e||now-e.time>MAXAGE||s.id!==run) return false;
+    /* Past years rarely change, so once a day is enough for those. */
+    const past=s.years.length&&+s.years[s.yi][1]&&+s.years[s.yi][1]<new Date().getFullYear();
+    let total=e.total;
+    if(now-e.checked>(past?DAY:DAY/144)) total=!s.years.length&&s.all!==null?s.all:(await getPage(s,1,1)).total;
+    if(s.id!==run||total<e.total||(total>e.total&&!sorted())) return false;
+    const items=await get(key);
+    if(!items||s.id!==run) return false;
+    take(s,items);s.saved=true;
+    tx('readwrite',m=>m.put({...e,used:now,checked:total===e.total?now:e.checked}));
+    if(total>e.total){s.slack=Math.max(0,e.total-e.count);return false}
+    s.page=e.page;s.total=s.want=total;if(!s.years.length)s.all=total;
+    if(e.done&&e.cut) s.cut=true;
+    return e.done;
+  }catch(e){if(e.rejected)throw e;return false}
+}
+function keep(s,done){
+  if(!caching(s)||!s.dirty||!s.win.size||(!done&&(s.filling||s.slack!==null))) return;
+  s.dirty=false;
+  const now=Date.now(),info={total:s.total,count:s.win.size,page:s.page,done,cut:s.cut,time:now,checked:now};
+  const items=[...s.win.values()].map(it=>{
+    const {description_508:alt,...d}=it.rec;if(alt&&alt!==d.description)d.description_508=alt;
+    return {href:it.file.replace(/metadata\.json$/,'collection.json'),data:[d],links:it.links.map(l=>({href:l.url,render:'image',rel:l.orig?'canonical':l.thumb?'preview':'alternate',width:l.w,height:l.h,size:l.size}))};
+  });
+  put(keyOf(s),items,info).catch(()=>{});
+}
+async function showCache(){
+  let list=[];
+  try{list=await tx('readonly',m=>m.getAll())}
+  catch{$('csize').textContent='off';$('cinfo').textContent='This browser won’t let the page save anything.';$('con').checked=false;$('con').disabled=$('cskip').disabled=$('cclear').disabled=true;return}
+  const sum=list.reduce((n,x)=>n+x.size,0),sets=list.filter(x=>x.key!==DIMS),n=sets.reduce((n,x)=>n+x.count,0),on=$('con').checked;
+  $('csize').textContent=on?(bytes(sum)||'empty'):sum?`off (${bytes(sum)})`:'off';
+  $('cinfo').replaceChildren(el('b',{textContent:(bytes(sum)||'0 MB')+' used'}),` of ${MAXSIZE/1e6} MB`,...(sets.length?[el('br'),`${fmt(n)} images from ${fmt(sets.length)} saved ${sets.length>1?'sets':'set'}`]:[]));
+  $('cclear').disabled=!sum;$('cskip').disabled=!on;
 }
 
 /* ---------- search loop ---------- */
-function start(){
+function start(skip){
   save();
   S?.ac.abort();
-  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),ac:new AbortController(),total:null,all:null,years:[],yi:0,base:0,want:0,filling:false,cut:false,mode:$('sort').value,checked:0,items:[],seen:new Set(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
+  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),ac:new AbortController(),total:null,all:null,years:[],yi:0,want:0,win:new Map(),slack:null,opened:false,dirty:false,saved:false,skip:skip===true,filling:false,cut:false,top:null,rank:null,mode:$('sort').value,checked:0,items:[],seen:new Map(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
+  $('cskip').checked=S.skip;
   drawTags();
   $('grid').replaceChildren();shown=[];scrollTo(0,0);render();
   scan(S);
@@ -292,18 +438,26 @@ async function scan(s){
   if(s.busy) return;
   s.busy=true;s.err='';s.stop=false;
   try{
+    await dimsReady;
+    if(s.id!==run) return;
     /* NASA treats several tags as "any of", so ask for the rarest one and check the rest here. */
     if(s.tags.length>1&&!s.tag){
       const n=await Promise.all(s.tags.map(t=>getPage(s,1,1,t)));
       if(s.id!==run) return;
       s.tag=s.tags[n.reduce((m,x,i)=>x.total<n[m].total?i:m,0)];
     }
-    if(s.all===null&&sorted()){
+    if(s.all===null&&s.mode!=='rel'){
       const r=await getPage(s,1,1);
       if(s.id!==run) return;
       s.all=r.total;
       if(s.mode==='new'&&r.total>CAP) s.years=yearList(s.y1,s.y2);
-      else if(!s.q&&(s.y1||s.y2)) s.years=[[s.y1,s.y2]];
+      else if(s.mode!=='down'&&!s.q&&(s.y1||s.y2)) s.years=[[s.y1,s.y2]];
+    }
+    if(s.mode==='down'&&!s.top){
+      await loadCounts();
+      if(s.id!==run) return;
+      s.rank=new Map(counts);
+      s.top=[...s.rank.keys()].sort((a,b)=>s.rank.get(b)-s.rank.get(a));
     }
     const before=s.checked;
     /* Sorting needs every page. Otherwise start small, and speed up if matches are scarce. */
@@ -312,35 +466,54 @@ async function scan(s){
       if(s.id!==run) return;
       render();
       /* A year is only in order once it's complete, so pause between years. */
-      const pause=s.years.length?s.page===0:!sorted();
+      const pause=s.years.length?!s.opened:!sorted();
       if(s.stop||s.done||(pause&&shown.length>=s.limit)) break;
       if(s.years.length&&pause&&s.checked-before>=CAP){s.stop=true;break}   // few matches: ask before going on
+      if(!s.opened){
+        const whole=await reopen(s);
+        if(s.id!==run) return;
+        s.opened=true;
+        if(whole) nextYear(s);
+        continue;
+      }
       if(s.filling){
         await fill(s);
         if(s.id!==run) return;
         if(!s.stop){s.filling=false;nextYear(s)}
         continue;
       }
+      if(s.top?.length){
+        /* Downloaded images come first, looked up one by one. The rest follow in NASA's order. */
+        const got=new Map(),ids=s.top.slice(0,BATCH);
+        await pool(ids,AHEAD,async id=>{
+          try{got.set(id,(await getPage(s,1,1,s.tag,{nasa_id:id})).items)}catch(e){if(!e.rejected)throw e}
+        });
+        if(s.id!==run) return;
+        for(const id of ids) take(s,got.get(id)||[],false);
+        s.top=s.top.slice(BATCH);
+        continue;
+      }
       const r=await nextPage(s,sorted()?AHEAD:Math.min(n,AHEAD));
       if(s.id!==run) return;
       s.pages.delete(++s.page);s.total=r.total;if(!s.years.length)s.all=r.total;
-      take(s,r.items);
-      if(!r.items.length||s.page*PER>=Math.min(r.total,CAP)){
-        s.want=r.total;
-        if(s.years.length&&missing(s)>s.want*.002) s.filling=true;
+      take(s,r.items);s.dirty=true;s.want=r.total;
+      if(!r.items.length||s.page*PER>=Math.min(r.total,CAP)||(s.slack!==null&&missing(s)<=s.slack)){
+        if(s.years.length&&missing(s)>slack(s)) s.filling=true;
         else{if(r.total>CAP)s.cut=true;nextYear(s)}
       }
     }
-  }catch(e){ s.err=navigator.onLine===false?'You appear to be offline.':e.rejected?'NASA rejected this search. Try different words.':'Couldn’t reach NASA’s image library.' }
+  }catch(e){ s.err=navigator.onLine===false?'You appear to be offline.':e.counts?'Couldn’t load the download counts.':e.rejected?'NASA rejected this search. Try different words.':'Couldn’t reach NASA’s image library.' }
   if(s.id!==run) return;
+  if(!s.done&&!s.err&&s.page) keep(s,false);
   s.busy=false;render();requestAnimationFrame(grow);
 }
 function nextYear(s){
-  if(s.yi+1<s.years.length){s.yi++;s.page=0;s.total=null;s.base=s.checked;s.pages.clear()}
+  keep(s,true);
+  if(s.yi+1<s.years.length){s.yi++;s.page=0;s.total=null;s.win=new Map();s.slack=null;s.opened=false;s.pages.clear()}
   else s.done=true;
 }
 /* A true "largest" or "newest" order needs every result, so sorting scans them all. */
-const sorted=()=>$('sort').value!=='rel';
+const sorted=()=>['big','new'].includes($('sort').value);
 /* Infinite scroll: reveal more tiles near the bottom, then fetch when they run out. */
 function grow(){
   const s=S;
@@ -370,10 +543,10 @@ function tile(it){
   const t=it.links.find(l=>/~small\./.test(l.url))||it.links.find(l=>l.thumb)||it.links.find(l=>!l.orig)||it.links[0];
   const r=Math.min(2.6,Math.max(.6,it.dim.w&&it.dim.h?it.dim.w/it.dim.h:1.4));
   const img=el('img',{loading:'lazy',decoding:'async',alt:it.title});img.src=t.url;
-  const b=el('button',{type:'button',className:'tile'},img,el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title}),el('small',{textContent:dayText(it.date)})));
+  const b=el('button',{type:'button',className:'tile'},img,el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title}),el('small',{},el('time',{textContent:dayText(it.date)}),el('em',{innerHTML:'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><u></u>'}))));
   b.style.flex=`${r*100} 1 ${r*(innerWidth<700?150:210)}px`;
   b.onclick=()=>open(shown.indexOf(it));
-  it.el=b;
+  it.el=b;badge(it);
   if(!it.exact&&!it.failed) see.observe(b),b.item=it;
   return b;
 }
@@ -390,6 +563,7 @@ function render(){
   const o=$('sort').value;
   if(o==='big') list.sort((a,b)=>b.dim.w*b.dim.h-a.dim.w*a.dim.h);
   if(o==='new') list.sort((a,b)=>a.when<b.when?1:a.when>b.when?-1:0);
+  if(o==='down'&&s.rank) list.sort((a,b)=>(s.rank.get(b.id)||0)-(s.rank.get(a.id)||0));
   const vis=list.slice(0,s.limit),had=[...$('grid').children];
   if(had.every((e,i)=>e===vis[i]?.el)) $('grid').append(...vis.slice(had.length).map(tile));
   else $('grid').replaceChildren(...vis.map(tile));
@@ -404,6 +578,7 @@ function render(){
     const bad=s.items.filter(it=>it.failed&&!passes(it,f)).length;
     if(bad) out.push(el('span',{},`${fmt(bad)} couldn’t be measured `,el('button',{type:'button',textContent:s.unk?'Hide them':'Show them',onclick:()=>{s.unk=!s.unk;render()}})));
   }
+  if(s.saved&&!s.err) out.push(el('span',{textContent:'Using saved results'}));
   if(s.err) out.push(el('span',{},s.err+' ',el('button',{type:'button',textContent:'Try again',onclick:()=>scan(s)})));
   st.replaceChildren(...out);
   $('more').hidden=s.busy||s.done||!!s.err||!s.stop;
@@ -495,6 +670,7 @@ async function details(it){
 function sizes(it){
   const [a,b]=it.dim.w?ratioText(it.dim):[it.failed?'Unknown':'Measuring…',''];
   $('ratio').replaceChildren(el('span',{textContent:'Aspect ratio'}),el('span',{style:'color:var(--ink)'},...(b?[el('small',{textContent:b}),'  ']:[]),a));
+  countRow(it);
   const seen=new Set();
   $('sizes').replaceChildren(...[...it.links].sort((a,b)=>b.orig-a.orig||b.w-a.w).filter(l=>{
     if(l.thumb&&it.links.length>1) return false;
@@ -502,7 +678,7 @@ function sizes(it){
   }).map(l=>{
     const name=l.orig?'Original':(l.url.match(/~(\w+)\.\w+$/)?.[1]||'image').replace(/^./,c=>c.toUpperCase());
     const ext=l.url.split('.').pop().toUpperCase();
-    return el('a',{href:l.url,target:'_blank',rel:'noopener'},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
+    return el('a',{href:l.url,target:'_blank',rel:'noopener',onclick:()=>hit(it),onauxclick:e=>{if(e.button===1)hit(it)}},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
   }));
 }
 $('prev').onclick=()=>open(at-1);$('next').onclick=()=>open(at+1);$('close').onclick=()=>$('dlg').close();
@@ -535,11 +711,24 @@ $('w').oninput=$('h').oninput=resize;
 $('lock').onchange=()=>{if($('lock').checked)setRatio();refilter()};
 $('shape').onchange=$('rot').onchange=refilter;
 $('sort').onchange=()=>{
-  /* Big "newest" searches are fetched differently, so switching to or from one starts over. */
-  if((S.mode==='new')!==($('sort').value==='new')&&(S.all===null||S.all>CAP)) return start();
+  /* Download order and big "newest" searches are fetched differently, so switching to or from them starts over. */
+  const to=$('sort').value;
+  if(S.mode==='down'||to==='down'||((S.mode==='new')!==(to==='new')&&(S.all===null||S.all>CAP))) return start();
   save();S.limit=BATCH;scrollTo(0,0);render();if(!S.done)scan(S)};
 $('tagform').onsubmit=e=>{e.preventDefault();const t=$('tag').value;$('tag').value='';addTag(t)};
 $('y1').onchange=$('y2').onchange=start;
+$('con').onchange=()=>{
+  try{$('con').checked?localStorage.removeItem(KEY+'-cache'):localStorage.setItem(KEY+'-cache','off')}catch{}
+  showCache();
+};
+$('cskip').onchange=()=>start($('cskip').checked);
+$('cclear').onclick=async()=>{
+  wiped++;clearTimeout(dimTimer);dims={};
+  try{await tx('readwrite',(m,d)=>{m.clear();d.clear()})}catch{}
+  showCache();
+};
+addEventListener('pointerdown',e=>{if(!$('cache').contains(e.target))$('cache').open=false});
+addEventListener('keydown',e=>{if(e.key==='Escape')$('cache').open=false});
 /* The title puts every setting back to its default. Ctrl-click and the like still open a new tab. */
 $('home').onclick=e=>{
   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return;
@@ -553,7 +742,8 @@ function more(force){
 }
 $('more').onclick=()=>more(true);
 addEventListener('scroll',grow,{passive:true});addEventListener('resize',grow);
-load();start();
+try{$('con').checked=localStorage.getItem(KEY+'-cache')!=='off'}catch{}
+showCache();load();start();loadCounts().catch(()=>{});
 }
 </script>
 </body>
