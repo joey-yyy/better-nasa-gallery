@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NASA image finder</title>
+<style>
+:root{color-scheme:dark;--bg:#0c0d0f;--panel:#17191d;--line:#30343b;--ink:#f3f4f6;--dim:#a5abb5;--hot:#8fd0ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input,select{font:inherit;color:inherit}
+input,select,.btn{height:44px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:0 12px}
+.btn{cursor:pointer}.btn:hover{border-color:var(--dim)}
+.go{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+a{color:var(--hot)}
+[hidden]{display:none!important}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 16px 12px}
+form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+h1{font-size:20px;line-height:44px;margin:0 8px 0 0;font-weight:650}
+label{display:grid;gap:3px;font-size:13px;color:var(--dim)}
+label>*{color:var(--ink);font-size:16px}
+.q{flex:1 1 220px}
+.n{width:96px}.y{width:84px}
+.pair{display:flex;gap:6px;align-items:end}.pair span{line-height:44px;color:var(--dim)}
+.chk{display:flex;align-items:center;gap:8px;height:44px;font-size:15px;color:var(--ink)}
+.chk input{width:18px;height:18px;accent-color:var(--hot)}
+@media(max-width:700px){header{position:static}h1{width:100%;line-height:1.3}}
+#status{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:12px 16px;min-height:52px;color:var(--dim);font-size:15px}
+#status b{color:var(--ink);font-weight:600}
+#status button{background:none;border:0;padding:4px 0;color:var(--hot);cursor:pointer;text-decoration:underline}
+#grid{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px}
+#grid::after{content:"";flex:1000 1 0}
+.tile{position:relative;height:230px;padding:0;border:0;background:var(--panel);cursor:pointer;overflow:hidden;border-radius:3px}
+.tile img{width:100%;height:100%;object-fit:cover;display:block}
+.tile span{position:absolute;inset:auto 0 0;padding:28px 10px 8px;text-align:left;font-size:13px;line-height:1.35;background:linear-gradient(transparent,#000d);color:#fff}
+.tile b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.tile i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.tile{height:170px}}
+#foot{padding:24px 16px 48px;text-align:center;color:var(--dim)}
+#tags{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px 0;font-size:15px;color:var(--dim)}
+#tags form{gap:6px}#tag{width:190px;height:38px}#tags .btn{height:38px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:34px;padding:4px 12px;border:1px solid var(--line);border-radius:17px;background:var(--panel);color:var(--ink);font-size:14px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.chip:hover{border-color:var(--dim)}.chip small{color:var(--dim);font-size:13px}
+.chip.on{background:var(--hot);border-color:var(--hot);color:#04121d;font-weight:600}
+#dtags{margin:4px 0 16px}
+dialog{width:min(1200px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);overflow:auto}
+dialog::backdrop{background:#000c}
+#big{display:block;width:100%;height:min(62vh,700px);object-fit:contain;background:#000}
+.info{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:12px 32px;padding:20px}
+.info h2{margin:0 0 4px;font-size:22px;line-height:1.25;overflow-wrap:anywhere}
+.info p{margin:0 0 10px;max-width:70ch;overflow-wrap:anywhere;white-space:pre-line}.meta{color:var(--dim);font-size:14px}
+#sizes a{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;font-variant-numeric:tabular-nums}
+#sizes a:hover{text-decoration:underline}#sizes small{color:var(--dim);font-size:13px}
+.bar{position:sticky;top:0;display:flex;gap:8px;justify-content:flex-end;padding:8px;background:var(--panel);z-index:1}
+@media(max-width:700px){.info{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<form id="form">
+  <h1>NASA image finder</h1>
+  <label class="q">Search<input id="q" type="search" placeholder="Anything" value="nebula"></label>
+  <button class="btn go">Search</button>
+  <label>Minimum size<select id="preset">
+    <option value="0x0">Any size</option>
+    <option value="1920x1080">Full HD</option>
+    <option value="2560x1440">1440p</option>
+    <option value="3840x2160" selected>4K</option>
+    <option value="5120x2160">5K ultrawide</option>
+    <option value="5120x2880">5K</option>
+    <option value="7680x4320">8K</option>
+    <option value="custom">Custom</option>
+  </select></label>
+  <div class="pair">
+    <label>Width<input class="n" id="w" type="number" min="0" step="1" value="3840"></label><span>×</span>
+    <label>Height<input class="n" id="h" type="number" min="0" step="1" value="2160"></label>
+  </div>
+  <label>Shape<select id="shape">
+    <option value="any">Any shape</option><option value="land">Landscape</option><option value="port">Portrait</option>
+  </select></label>
+  <div class="pair">
+    <label>From year<input class="y" id="y1" type="number" min="1900" max="2100"></label><span>–</span>
+    <label>To year<input class="y" id="y2" type="number" min="1900" max="2100"></label>
+  </div>
+  <label>Sort<select id="sort">
+    <option value="rel">Best match</option><option value="big">Largest first</option><option value="new">Newest first</option>
+  </select></label>
+  <label class="chk"><input id="rot" type="checkbox">Allow rotated</label>
+</form>
+</header>
+<div id="tags">
+  <form id="tagform"><input id="tag" list="taglist" placeholder="Add a tag" aria-label="Add a tag" autocomplete="off"><button class="btn">Add</button></form>
+  <datalist id="taglist"></datalist>
+  <div class="chips" id="active"></div>
+  <span id="clabel" hidden>Common in these results</span>
+  <div class="chips" id="common"></div>
+</div>
+<div id="status" role="status"></div>
+<main id="grid"></main>
+<div id="foot"><button class="btn" id="more" hidden>Keep looking</button><p id="end" hidden></p></div>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <div class="bar"><button class="btn" id="prev">Previous</button><button class="btn" id="next">Next</button><button class="btn" id="close">Close</button></div>
+  <img id="big" alt="">
+  <div class="info">
+    <div><h2 id="dt"></h2><p class="meta" id="dm"></p><p id="dd"></p><div class="chips" id="dtags"></div><p><a id="dl" target="_blank" rel="noopener">View on images.nasa.gov</a></p></div>
+    <div id="sizes"></div>
+  </div>
+</dialog>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const API='https://images-api.nasa.gov/search', PER=100, CAP=10000, BATCH=40;
+const KEY='nasa-finder', FIELDS=['q','preset','w','h','shape','y1','y2','sort'];
+
+let run=0;            // bumped on every new search, so stale requests are ignored
+let S=null;           // current search
+let shown=[];         // items on screen, in order
+let at=0;             // open item
+let tags=[];          // tags every result must have
+
+const fmt=n=>n.toLocaleString();
+const https=u=>u.replace(/^http:/,'https:').replace(/ /g,'%20');
+const bytes=b=>!b?'':b>=1e6?(b/1e6).toFixed(b<1e7?1:0)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+
+/* ---------- filter ---------- */
+const filt=()=>({w:+$('w').value||0,h:+$('h').value||0,shape:$('shape').value,rot:$('rot').checked});
+const bigEnough=(d,f)=>(d.w>=f.w&&d.h>=f.h)||(f.rot&&d.h>=f.w&&d.w>=f.h);
+const shapeOk=(d,f)=>f.shape==='any'||(f.shape==='land'?d.w>d.h:d.h>d.w);
+const passes=(it,f)=>bigEnough(it.dim,f)&&shapeOk(it.dim,f);
+/* "hubble" matches the tag "Hubble Space Telescope", but not "hubblesite". */
+const norm=t=>' '+t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
+const tagged=(it,list)=>list.every(t=>it.tags.some(k=>norm(k).includes(norm(t))));
+
+/* ---------- NASA data ---------- */
+function parse(raw){
+  const d=raw.data?.[0]; if(!d) return null;
+  const links=(raw.links||[]).filter(l=>l.render==='image'&&l.href).map(l=>({url:https(l.href),w:l.width||0,h:l.height||0,size:l.size||0,orig:l.rel==='canonical',thumb:l.rel==='preview'}));
+  if(!links.length) return null;
+  const orig=links.find(l=>l.orig);
+  const sized=links.filter(l=>l.w&&l.h).sort((a,b)=>b.w*b.h-a.w*a.h);
+  const best=orig&&orig.w?orig:sized[0];
+  return {id:d.nasa_id,title:d.title||d.nasa_id,desc:d.description||'',date:d.date_created||'',center:d.center||'',by:d.photographer||d.secondary_creator||'',
+    tags:[...new Set((d.keywords||[]).flatMap(k=>String(k).split(/[,;]/)).map(k=>k.trim()).filter(Boolean))],
+    links,orig,dim:best?{w:best.w,h:best.h}:{w:0,h:0},
+    exact:!orig||!!orig.w,   // false: NASA lists no size for the original yet
+    failed:false};
+}
+
+/* NASA leaves the original's size out of many records. Start loading the
+   original, read its dimensions as soon as the header arrives, then cancel. */
+function measure(it){
+  return it.job||=new Promise(done=>{
+    const im=new Image(),t0=Date.now();
+    const end=ok=>{
+      clearInterval(t);im.onload=im.onerror=null;
+      if(ok){it.orig.w=im.naturalWidth;it.orig.h=im.naturalHeight;it.dim={w:it.orig.w,h:it.orig.h};it.exact=true}
+      else it.failed=true;
+      im.src='';done();
+    };
+    const t=setInterval(()=>{if(im.naturalWidth)end(true);else if(Date.now()-t0>20000)end(false)},40);
+    im.onload=()=>end(im.naturalWidth>0);im.onerror=()=>end(false);
+    im.src=it.orig.url;
+  });
+}
+async function pool(list,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<list.length)await fn(list[i++])}))}
+
+async function getPage(s,page,size=PER,tag=s.tag){
+  const p=new URLSearchParams({media_type:'image',page_size:size,page});
+  if(tag)p.set('keywords',tag);
+  if(s.q)p.set('q',s.q); if(s.y1)p.set('year_start',s.y1); if(s.y2)p.set('year_end',s.y2);
+  for(let k=0;;k++){
+    try{
+      const r=await fetch(API+'?'+p);
+      if(r.status===400||r.status===404) return {items:[],total:s.total||0};
+      if(!r.ok) throw new Error('NASA returned error '+r.status);
+      const c=(await r.json()).collection;
+      return {items:c.items||[],total:c.metadata?.total_hits||0};
+    }catch(e){ if(k>=2) throw e; await new Promise(z=>setTimeout(z,800*(k+1))) }
+  }
+}
+
+/* ---------- search loop ---------- */
+function start(){
+  save();
+  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,total:null,checked:0,items:[],seen:new Set(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
+  drawTags();
+  $('grid').replaceChildren();shown=[];scrollTo(0,0);
+  scan(S);
+}
+async function scan(s){
+  if(s.busy) return;
+  s.busy=true;s.err='';s.stop=false;
+  try{
+    /* NASA treats several tags as "any of", so ask for the rarest one and check the rest here. */
+    if(s.tags.length>1&&!s.tag){
+      const n=await Promise.all(s.tags.map(t=>getPage(s,1,1,t)));
+      if(s.id!==run) return;
+      s.tag=s.tags[n.reduce((m,x,i)=>x.total<n[m].total?i:m,0)];
+    }
+    for(;;){
+      await settle(s);
+      if(s.id!==run) return;
+      render();
+      if(s.stop||s.done||(!sorted()&&shown.length>=s.limit)) break;
+      const r=await getPage(s,s.page+1);
+      if(s.id!==run) return;
+      s.page++;s.total=r.total;
+      for(const raw of r.items){const it=parse(raw);if(it&&!s.seen.has(it.id)){s.seen.add(it.id);s.checked++;if(tagged(it,s.tags))s.items.push(it)}}
+      if(!r.items.length||s.page*PER>=Math.min(r.total,CAP)) s.done=true;
+    }
+  }catch(e){ s.err=navigator.onLine===false?'You appear to be offline.':'Couldn’t reach NASA’s image library.' }
+  if(s.id!==run) return;
+  s.busy=false;render();requestAnimationFrame(grow);
+}
+/* A true "largest" or "newest" order needs every result, so sorting scans them all. */
+const sorted=()=>$('sort').value!=='rel';
+/* Infinite scroll: reveal more tiles near the bottom, then fetch when they run out. */
+function grow(){
+  const s=S;
+  if(!s||$('foot').getBoundingClientRect().top>innerHeight+900) return;
+  if(s.limit<shown.length){s.limit+=BATCH;render();requestAnimationFrame(grow)}
+  else more();
+}
+/* Measure originals the current filter can't decide on yet. */
+async function settle(s){
+  const todo=s.items.filter(it=>!it.exact&&!it.failed&&!passes(it,filt()));
+  s.left=todo.length;
+  let last=0;
+  await pool(todo,12,async it=>{
+    if(s.id!==run||s.stop) return;
+    await measure(it);s.left--;
+    if(s.id===run&&Date.now()-last>400){last=Date.now();render()}
+  });
+  s.left=0;
+}
+
+/* ---------- drawing ---------- */
+const dimText=it=>it.dim.w?(it.exact?'':'At least ')+`${fmt(it.dim.w)} × ${fmt(it.dim.h)}`:'Size unknown';
+function tile(it){
+  if(it.el){it.el.querySelector('b').textContent=dimText(it);return it.el}
+  const t=it.links.find(l=>/~small\./.test(l.url))||it.links.find(l=>l.thumb)||it.links.find(l=>!l.orig)||it.links[0];
+  const r=Math.min(2.6,Math.max(.6,it.dim.w&&it.dim.h?it.dim.w/it.dim.h:1.4));
+  const img=el('img',{loading:'lazy',decoding:'async',alt:it.title});img.src=t.url;
+  const b=el('button',{type:'button',className:'tile'},img,el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title})));
+  b.style.flex=`${r*100} 1 ${r*(innerWidth<700?150:210)}px`;
+  b.onclick=()=>open(shown.indexOf(it));
+  it.el=b;
+  if(!it.exact&&!it.failed) see.observe(b),b.item=it;
+  return b;
+}
+/* Tiles that already pass get their exact size once they scroll into view. */
+const see=new IntersectionObserver(es=>es.forEach(async e=>{
+  if(!e.isIntersecting) return;
+  see.unobserve(e.target);const it=e.target.item;await measure(it);
+  e.target.querySelector('b').textContent=dimText(it);
+}),{rootMargin:'200px'});
+
+function render(){
+  const s=S,f=filt();
+  let list=s.items.filter(it=>passes(it,f)||(s.unk&&it.failed));
+  const o=$('sort').value;
+  if(o==='big') list.sort((a,b)=>b.dim.w*b.dim.h-a.dim.w*a.dim.h);
+  if(o==='new') list.sort((a,b)=>b.date.localeCompare(a.date));
+  const vis=list.slice(0,s.limit),had=[...$('grid').children];
+  if(had.every((e,i)=>e===vis[i]?.el)) $('grid').append(...vis.slice(had.length).map(tile));
+  else $('grid').replaceChildren(...vis.map(tile));
+  const cur=shown[at];shown=list;
+  if($('dlg').open){at=Math.max(0,list.indexOf(cur));nav()}
+  if(!s.busy||!$('common').children.length) common(list);
+  const st=$('status'),out=[];
+  if(s.total===null&&!s.err) out.push(el('span',{textContent:'Searching…'}));
+  else if(s.total!==null){
+    out.push(el('span',{},el('b',{textContent:fmt(list.length)}),` found in the first ${fmt(s.checked)} of ${fmt(s.total)} images`));
+    if(s.busy) out.push(el('span',{textContent:s.left?`Measuring ${fmt(s.left)} originals…`:'Looking for more…'}),el('button',{type:'button',textContent:'Stop',onclick:()=>{s.stop=true}}));
+    const bad=s.items.filter(it=>it.failed&&!passes(it,f)).length;
+    if(bad) out.push(el('span',{},`${fmt(bad)} couldn’t be measured `,el('button',{type:'button',textContent:s.unk?'Hide them':'Show them',onclick:()=>{s.unk=!s.unk;render()}})));
+  }
+  if(s.err) out.push(el('span',{},s.err+' ',el('button',{type:'button',textContent:'Try again',onclick:()=>scan(s)})));
+  st.replaceChildren(...out);
+  $('more').hidden=s.busy||s.done||!!s.err||!s.stop;
+  $('end').hidden=!(s.done&&!s.busy&&s.limit>=list.length);
+  $('end').textContent=!list.length?'Nothing matches. Try a smaller minimum size, fewer tags or a broader search.'
+    :s.total>CAP?'NASA only returns the first 10,000 results per search. Narrow the years to reach the rest.':'That’s everything.';
+}
+
+/* ---------- tags ---------- */
+function setTags(t){tags=t;if($('dlg').open)$('dlg').close();start()}
+function addTag(t){t=t.replace(/[,;]/g,' ').trim();if(norm(t).trim()&&!tags.some(x=>norm(x)===norm(t)))setTags([...tags,t])}
+function drawTags(){
+  $('active').replaceChildren(...tags.map(t=>el('button',{type:'button',className:'chip on',textContent:t+' ×',ariaLabel:'Remove tag '+t,onclick:()=>setTags(tags.filter(x=>x!==t))})));
+  $('common').replaceChildren();$('clabel').hidden=true;
+}
+function common(list){
+  const c=new Map(),on=new Set(tags.map(norm));
+  for(const it of list) for(const k of new Map(it.tags.map(t=>[norm(t),t]))){
+    if(on.has(k[0])||!k[0].trim()) continue;
+    const e=c.get(k[0]);e?e.n++:c.set(k[0],{t:k[1],n:1});
+  }
+  const top=[...c.values()].sort((a,b)=>b.n-a.n);
+  $('common').replaceChildren(...top.slice(0,innerWidth<700?6:10).map(x=>el('button',{type:'button',className:'chip',onclick:()=>addTag(x.t)},x.t+' ',el('small',{textContent:fmt(x.n)}))));
+  $('taglist').replaceChildren(...top.slice(0,200).map(x=>el('option',{value:x.t})));
+  $('clabel').hidden=!top.length;
+}
+
+/* ---------- viewer ---------- */
+function nav(){$('prev').disabled=at<1;$('next').disabled=at>=shown.length-1}
+async function open(i){
+  at=i;const it=shown[i];if(!it) return;
+  const pick=k=>it.links.find(l=>l.url.includes('~'+k+'.'));
+  const v=pick('large')||pick('medium')||it.links.find(l=>l.orig&&!/\.tiff?$/i.test(l.url))||it.links[0];
+  $('big').src='';$('big').src=v.url;$('big').alt=it.title;
+  $('dt').textContent=it.title;$('dd').textContent=it.desc;
+  $('dm').textContent=[it.date.slice(0,10),it.center,it.by,it.id].filter(Boolean).join(' · ');
+  $('dl').href='https://images.nasa.gov/details/'+encodeURIComponent(it.id);
+  $('dtags').replaceChildren(...it.tags.map(t=>el('button',{type:'button',className:'chip'+(tags.some(x=>norm(x)===norm(t))?' on':''),textContent:t,onclick:()=>addTag(t)})));
+  nav();if(i>=shown.length-5) more();
+  sizes(it);
+  if(!$('dlg').open) $('dlg').showModal();
+  $('dlg').scrollTop=0;
+  if(!it.exact&&!it.failed){await measure(it);if(shown[at]===it)sizes(it)}
+}
+function sizes(it){
+  const seen=new Set();
+  $('sizes').replaceChildren(...[...it.links].sort((a,b)=>b.orig-a.orig||b.w-a.w).filter(l=>{
+    if(l.thumb&&it.links.length>1) return false;
+    const k=l.w+'x'+l.h;if(l.w&&seen.has(k)) return false;seen.add(k);return true;
+  }).map(l=>{
+    const name=l.orig?'Original':(l.url.match(/~(\w+)\.\w+$/)?.[1]||'image').replace(/^./,c=>c.toUpperCase());
+    const ext=l.url.split('.').pop().toUpperCase();
+    return el('a',{href:l.url,target:'_blank',rel:'noopener'},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
+  }));
+}
+$('prev').onclick=()=>open(at-1);$('next').onclick=()=>open(at+1);$('close').onclick=()=>$('dlg').close();
+$('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').close()};
+$('dlg').onkeydown=e=>{if(e.key==='ArrowLeft'&&at>0)open(at-1);if(e.key==='ArrowRight'&&at<shown.length-1)open(at+1)};
+
+/* ---------- controls ---------- */
+function save(){try{localStorage.setItem(KEY,JSON.stringify({tags,rot:$('rot').checked,...Object.fromEntries(FIELDS.map(k=>[k,$(k).value]))}))}catch{}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d){FIELDS.forEach(k=>{if(d[k]!=null)$(k).value=d[k]});$('rot').checked=!!d.rot;if(Array.isArray(d.tags))tags=d.tags.filter(t=>typeof t==='string')}}catch{}}
+/* Size and shape changes reuse what's already been fetched. */
+let timer;
+function refilter(){
+  clearTimeout(timer);
+  timer=setTimeout(()=>{save();const s=S;S={...s,id:++run,busy:false,limit:BATCH};scrollTo(0,0);render();scan(S)},250);
+}
+function syncPreset(){const v=`${+$('w').value||0}x${+$('h').value||0}`;$('preset').value=[...$('preset').options].some(o=>o.value===v)?v:'custom'}
+$('form').onsubmit=e=>{e.preventDefault();clearTimeout(timer);start()};
+$('preset').onchange=()=>{const v=$('preset').value;if(v==='custom'){$('w').focus();return}[$('w').value,$('h').value]=v.split('x');refilter()};
+$('w').oninput=$('h').oninput=()=>{syncPreset();refilter()};
+$('shape').onchange=$('rot').onchange=refilter;
+$('sort').onchange=()=>{save();S.limit=BATCH;scrollTo(0,0);render();if(!S.done)scan(S)};
+$('tagform').onsubmit=e=>{e.preventDefault();const t=$('tag').value;$('tag').value='';addTag(t)};
+$('y1').onchange=$('y2').onchange=start;
+function more(force){
+  const s=S;
+  if(!s||s.busy||s.done||s.err||(s.stop&&force!==true)) return;
+  s.limit=Math.max(s.limit,shown.length+BATCH);scan(s);
+}
+$('more').onclick=()=>more(true);
+addEventListener('scroll',grow,{passive:true});addEventListener('resize',grow);
+load();start();
+}
+</script>
+</body>
+</html>
