@@ -34,9 +34,10 @@ label>*{color:var(--ink);font-size:18px}
 #grid::after{content:"";flex:1000 1 0}
 .tile{position:relative;height:230px;padding:0;border:0;background:var(--panel);cursor:pointer;overflow:hidden;border-radius:3px}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
-.tile span{position:absolute;inset:auto 0 0;padding:28px 10px 8px;text-align:left;font-size:15px;line-height:1.35;background:linear-gradient(transparent,#000d);color:#fff}
+.tile span{position:absolute;inset:auto 0 0;padding:36px 10px 8px;text-align:left;font-size:15px;line-height:1.35;background:linear-gradient(transparent,#0009 40%,#000d);color:#fff}
 .tile b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
 .tile i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile small{display:block;font-size:15px;color:#ccc}
 @media(max-width:700px){.tile{height:170px}}
 #foot{padding:24px 16px 48px;text-align:center;color:var(--dim)}
 #tags{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px 0;font-size:17px;color:var(--dim)}
@@ -71,21 +72,21 @@ dialog::backdrop{background:#000c}
 <header>
 <form id="form">
   <h1><a id="home" href="./" title="Reset the page">Better NASA Image Library</a></h1>
-  <label class="q">Search<input id="q" type="search" placeholder="Anything" value="nebula"></label>
+  <label class="q">Search<input id="q" type="search" placeholder="Anything"></label>
   <button class="btn go">Search</button>
   <label>Minimum size<select id="preset">
     <option value="0x0">Any size</option>
     <option value="1920x1080">Full HD</option>
     <option value="2560x1440">1440p</option>
-    <option value="3840x2160" selected>4K</option>
+    <option value="3840x2160">4K</option>
     <option value="5120x2160">5K ultrawide</option>
     <option value="5120x2880">5K</option>
     <option value="7680x4320">8K</option>
     <option value="custom">Custom</option>
   </select></label>
   <div class="pair">
-    <label>Width<input class="n" id="w" type="number" min="0" step="1" value="3840"></label><span>×</span>
-    <label>Height<input class="n" id="h" type="number" min="0" step="1" value="2160"></label>
+    <label>Width<input class="n" id="w" type="number" min="0" step="1" placeholder="Any"></label><span>×</span>
+    <label>Height<input class="n" id="h" type="number" min="0" step="1" placeholder="Any"></label>
   </div>
   <label class="chk" title="Only show images with the same proportions as the minimum size"><input id="lock" type="checkbox">Fix aspect ratio</label>
   <label>Shape<select id="shape">
@@ -96,7 +97,7 @@ dialog::backdrop{background:#000c}
     <label>To year<input class="y" id="y2" type="number" min="1900" max="2100"></label>
   </div>
   <label>Sort<select id="sort">
-    <option value="rel">Best match</option><option value="big">Largest first</option><option value="new">Newest first</option>
+    <option value="rel">Best match</option><option value="big">Largest first</option><option value="new" selected>Newest first</option>
   </select></label>
   <label class="chk"><input id="rot" type="checkbox">Allow rotated</label>
 </form>
@@ -125,7 +126,7 @@ dialog::backdrop{background:#000c}
 {
 const $=id=>document.getElementById(id);
 const API='https://images-api.nasa.gov/search', PER=100, CAP=10000, BATCH=40, AHEAD=6;
-const KEY='nasa-finder', FIELDS=['q','preset','w','h','shape','y1','y2','sort'];
+const KEY='nasa-finder-2', FIELDS=['q','preset','w','h','shape','y1','y2','sort'];
 
 let run=0;            // bumped on every new search, so stale requests are ignored
 let S=null;           // current search
@@ -153,6 +154,7 @@ const norm=t=>' '+t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
 const tagged=(it,list)=>list.every(t=>it.tags.some(k=>norm(k).includes(norm(t))));
 
 /* ---------- NASA data ---------- */
+const TOMORROW=new Date(Date.now()+864e5).toISOString();   // later dates are mistakes, so they sort last
 function parse(raw){
   const d=raw.data?.[0]; if(!d) return null;
   const links=(raw.links||[]).filter(l=>l.render==='image'&&l.href).map(l=>({url:https(l.href),w:l.width||0,h:l.height||0,size:l.size||0,orig:l.rel==='canonical',thumb:l.rel==='preview'}));
@@ -163,7 +165,7 @@ function parse(raw){
   if(orig&&orig.w&&copy&&(orig.w-orig.h)*(copy.w-copy.h)<0&&Math.abs(Math.log(orig.w/orig.h*copy.w/copy.h))<.05) [orig.w,orig.h]=[orig.h,orig.w];
   const sized=links.filter(l=>l.w&&l.h).sort((a,b)=>b.w*b.h-a.w*a.h);
   const best=orig&&orig.w?orig:sized[0];
-  return {id:d.nasa_id,rec:d,file:raw.href?https(raw.href).replace(/[^/]*$/,'metadata.json'):'',title:plain(d.title||'').replace(/\s+/g,' ').trim()||d.nasa_id,desc:d.description||'',date:d.date_created||'',center:d.center||'',by:d.photographer||d.secondary_creator||'',
+  return {id:d.nasa_id,rec:d,file:raw.href?https(raw.href).replace(/[^/]*$/,'metadata.json'):'',title:plain(d.title||'').replace(/\s+/g,' ').trim()||d.nasa_id,desc:d.description||'',date:d.date_created||'',when:(d.date_created||'')>TOMORROW?'':d.date_created||'',center:d.center||'',by:d.photographer||d.secondary_creator||'',
     tags:[...new Set((d.keywords||[]).flatMap(k=>String(k).split(/[,;]/)).map(k=>k.trim()).filter(Boolean))],
     links,orig,dim:best?{w:best.w,h:best.h}:{w:0,h:0},
     exact:!orig||!!orig.w,   // false: NASA lists no size for the original yet
@@ -209,11 +211,13 @@ function locate(it){
 }
 async function pool(list,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<list.length)await fn(list[i++])}))}
 
-async function getPage(s,page,size=PER,tag=s.tag){
+async function getPage(s,page,size=PER,tag=s.tag,center=''){
   const p=new URLSearchParams({media_type:'image',page_size:size,page});
   /* NASA rejects a straight ' in keywords, and finds nothing for a curly one in q. */
   if(tag)p.set('keywords',tag.replace(/'/g,'’'));
-  if(s.q)p.set('q',s.q.replace(/[‘’]/g,"'").replace(/[“”]/g,'"')); if(s.y1)p.set('year_start',s.y1); if(s.y2)p.set('year_end',s.y2);
+  if(s.q)p.set('q',s.q.replace(/[‘’]/g,"'").replace(/[“”]/g,'"')); 
+  const [from,to]=s.years[s.yi]||[s.y1,s.y2];
+  if(from)p.set('year_start',from); if(to)p.set('year_end',to); if(center)p.set('center',center);
   for(let k=0;;k++){
     try{
       const r=await fetch(API+'?'+p,{signal:s.ac.signal});
@@ -236,13 +240,52 @@ function nextPage(s,n){
   return s.pages.get(s.page+1);
 }
 
+/* NASA can't sort by date and stops at 10,000 results, so a bigger "newest" search
+   goes a year at a time from this year back. Years still to come are typos, so they go last. */
+function yearList(y1,y2){
+  const now=new Date().getFullYear(),lo=+y1||0,hi=+y2||9999,out=[];
+  for(let y=Math.min(hi,now);y>=Math.max(lo,1958);y--) out.push([y,y]);
+  if(lo<1958) out.push([lo||'',Math.min(hi,1957)]);
+  if(hi>now) out.push([Math.max(lo,now+1),y2]);
+  return out;
+}
+
+/* Without search words, NASA's order shifts between requests, so pages repeat some images
+   and skip others. Ask again center by center, in big pages, for what was missed. This also
+   gets past the 10,000 limit in the busiest years. */
+const CENTERS=['HQ','KSC','JSC','MSFC','JPL','GSFC','ARC','AFRC','GRC','LARC','LRC','SSC','MAF','WFF','WSTF','DFRC'];
+const missing=s=>s.want-(s.checked-s.base);
+async function fill(s){
+  let list=CENTERS;
+  for(let round=0;round<2&&missing(s)>s.want*.002;round++){
+    const again=[],size=round?700:1000;   // a new size, or the browser would reuse its cached pages
+    const jobs=list.map(c=>[c,1]);          // grows as big centers turn up
+    await pool(jobs,AHEAD,async([c,p])=>{
+      if(s.id!==run||s.stop||missing(s)<=0) return;
+      const r=await getPage(s,p,size,s.tag,c);
+      if(s.id!==run) return;
+      take(s,r.items);render();
+      if(p===1&&r.total>size){
+        again.push(c);
+        for(let n=2;n<=Math.ceil(Math.min(r.total,CAP)/size);n++) jobs.push([c,n]);
+      }
+    });
+    if(s.id!==run||s.stop) return;
+    list=again;
+  }
+  if(missing(s)>s.want*.01) s.cut=true;
+}
+function take(s,items){
+  for(const raw of items){const it=parse(raw);if(it&&!s.seen.has(it.id)){s.seen.add(it.id);s.checked++;if(tagged(it,s.tags))s.items.push(it)}}
+}
+
 /* ---------- search loop ---------- */
 function start(){
   save();
   S?.ac.abort();
-  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),ac:new AbortController(),total:null,checked:0,items:[],seen:new Set(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
+  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),ac:new AbortController(),total:null,all:null,years:[],yi:0,base:0,want:0,filling:false,cut:false,mode:$('sort').value,checked:0,items:[],seen:new Set(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
   drawTags();
-  $('grid').replaceChildren();shown=[];scrollTo(0,0);
+  $('grid').replaceChildren();shown=[];scrollTo(0,0);render();
   scan(S);
 }
 async function scan(s){
@@ -255,21 +298,46 @@ async function scan(s){
       if(s.id!==run) return;
       s.tag=s.tags[n.reduce((m,x,i)=>x.total<n[m].total?i:m,0)];
     }
+    if(s.all===null&&sorted()){
+      const r=await getPage(s,1,1);
+      if(s.id!==run) return;
+      s.all=r.total;
+      if(s.mode==='new'&&r.total>CAP) s.years=yearList(s.y1,s.y2);
+      else if(!s.q&&(s.y1||s.y2)) s.years=[[s.y1,s.y2]];
+    }
+    const before=s.checked;
     /* Sorting needs every page. Otherwise start small, and speed up if matches are scarce. */
     for(let n=2;;n++){
       await settle(s);
       if(s.id!==run) return;
       render();
-      if(s.stop||s.done||(!sorted()&&shown.length>=s.limit)) break;
+      /* A year is only in order once it's complete, so pause between years. */
+      const pause=s.years.length?s.page===0:!sorted();
+      if(s.stop||s.done||(pause&&shown.length>=s.limit)) break;
+      if(s.years.length&&pause&&s.checked-before>=CAP){s.stop=true;break}   // few matches: ask before going on
+      if(s.filling){
+        await fill(s);
+        if(s.id!==run) return;
+        if(!s.stop){s.filling=false;nextYear(s)}
+        continue;
+      }
       const r=await nextPage(s,sorted()?AHEAD:Math.min(n,AHEAD));
       if(s.id!==run) return;
-      s.pages.delete(++s.page);s.total=r.total;
-      for(const raw of r.items){const it=parse(raw);if(it&&!s.seen.has(it.id)){s.seen.add(it.id);s.checked++;if(tagged(it,s.tags))s.items.push(it)}}
-      if(!r.items.length||s.page*PER>=Math.min(r.total,CAP)) s.done=true;
+      s.pages.delete(++s.page);s.total=r.total;if(!s.years.length)s.all=r.total;
+      take(s,r.items);
+      if(!r.items.length||s.page*PER>=Math.min(r.total,CAP)){
+        s.want=r.total;
+        if(s.years.length&&missing(s)>s.want*.002) s.filling=true;
+        else{if(r.total>CAP)s.cut=true;nextYear(s)}
+      }
     }
   }catch(e){ s.err=navigator.onLine===false?'You appear to be offline.':e.rejected?'NASA rejected this search. Try different words.':'Couldn’t reach NASA’s image library.' }
   if(s.id!==run) return;
   s.busy=false;render();requestAnimationFrame(grow);
+}
+function nextYear(s){
+  if(s.yi+1<s.years.length){s.yi++;s.page=0;s.total=null;s.base=s.checked;s.pages.clear()}
+  else s.done=true;
 }
 /* A true "largest" or "newest" order needs every result, so sorting scans them all. */
 const sorted=()=>$('sort').value!=='rel';
@@ -295,12 +363,14 @@ async function settle(s){
 
 /* ---------- drawing ---------- */
 const dimText=it=>it.dim.w?(it.exact?'':'At least ')+`${fmt(it.dim.w)} × ${fmt(it.dim.h)}`:'Size unknown';
+/* In UTC, as NASA stores it, so the day never shifts with the visitor's time zone. */
+const dayText=d=>{const t=new Date(d);return isNaN(t)?'':t.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'})};
 function tile(it){
   if(it.el){it.el.querySelector('b').textContent=dimText(it);return it.el}
   const t=it.links.find(l=>/~small\./.test(l.url))||it.links.find(l=>l.thumb)||it.links.find(l=>!l.orig)||it.links[0];
   const r=Math.min(2.6,Math.max(.6,it.dim.w&&it.dim.h?it.dim.w/it.dim.h:1.4));
   const img=el('img',{loading:'lazy',decoding:'async',alt:it.title});img.src=t.url;
-  const b=el('button',{type:'button',className:'tile'},img,el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title})));
+  const b=el('button',{type:'button',className:'tile'},img,el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title}),el('small',{textContent:dayText(it.date)})));
   b.style.flex=`${r*100} 1 ${r*(innerWidth<700?150:210)}px`;
   b.onclick=()=>open(shown.indexOf(it));
   it.el=b;
@@ -319,7 +389,7 @@ function render(){
   let list=s.items.filter(it=>passes(it,f)||(s.unk&&it.failed));
   const o=$('sort').value;
   if(o==='big') list.sort((a,b)=>b.dim.w*b.dim.h-a.dim.w*a.dim.h);
-  if(o==='new') list.sort((a,b)=>b.date.localeCompare(a.date));
+  if(o==='new') list.sort((a,b)=>a.when<b.when?1:a.when>b.when?-1:0);
   const vis=list.slice(0,s.limit),had=[...$('grid').children];
   if(had.every((e,i)=>e===vis[i]?.el)) $('grid').append(...vis.slice(had.length).map(tile));
   else $('grid').replaceChildren(...vis.map(tile));
@@ -327,10 +397,10 @@ function render(){
   if($('dlg').open){at=Math.max(0,list.indexOf(cur));nav()}
   if(!s.busy||!$('common').children.length) common(list);
   const st=$('status'),out=[];
-  if(s.total===null&&!s.err) out.push(el('span',{textContent:'Searching…'}));
-  else if(s.total!==null){
-    out.push(el('span',{},el('b',{textContent:fmt(list.length)}),` found in the first ${fmt(s.checked)} of ${fmt(s.total)} images`));
-    if(s.busy) out.push(el('span',{textContent:s.left?`Measuring ${fmt(s.left)} originals…`:'Looking for more…'}),el('button',{type:'button',textContent:'Stop',onclick:()=>{s.stop=true}}));
+  if(s.all===null&&!s.err) out.push(el('span',{textContent:'Searching…'}));
+  else if(s.all!==null){
+    out.push(el('span',{},el('b',{textContent:fmt(list.length)}),` found in the ${s.years.length&&s.mode==='new'?'newest':'first'} ${fmt(s.checked)} of ${fmt(s.all)} images`));
+    if(s.busy) out.push(el('span',{textContent:s.left?`Measuring ${fmt(s.left)} originals…`:s.filling?'Checking for missed images…':s.years.length&&s.years[s.yi][0]===s.years[s.yi][1]?`Sorting ${s.years[s.yi][0]}…`:'Looking for more…'}),el('button',{type:'button',textContent:'Stop',onclick:()=>{s.stop=true}}));
     const bad=s.items.filter(it=>it.failed&&!passes(it,f)).length;
     if(bad) out.push(el('span',{},`${fmt(bad)} couldn’t be measured `,el('button',{type:'button',textContent:s.unk?'Hide them':'Show them',onclick:()=>{s.unk=!s.unk;render()}})));
   }
@@ -339,7 +409,8 @@ function render(){
   $('more').hidden=s.busy||s.done||!!s.err||!s.stop;
   $('end').hidden=!(s.done&&!s.busy&&s.limit>=list.length);
   $('end').textContent=!list.length?'Nothing matches. Try a smaller minimum size, fewer tags or a broader search.'
-    :s.total>CAP?'NASA only returns the first 10,000 results per search. Narrow the years to reach the rest.':'That’s everything.';
+    :s.years.length?(s.cut?'That’s everything NASA would list. A few images from the busiest years may be missing.':'That’s everything.')
+    :s.cut?'NASA only returns the first 10,000 results per search. Narrow the years to reach the rest.':'That’s everything.';
 }
 
 /* ---------- tags ---------- */
@@ -459,18 +530,21 @@ function resize(e){
 }
 function syncPreset(){const v=`${+$('w').value||0}x${+$('h').value||0}`;$('preset').value=[...$('preset').options].some(o=>o.value===v)?v:'custom'}
 $('form').onsubmit=e=>{e.preventDefault();clearTimeout(timer);start()};
-$('preset').onchange=()=>{const v=$('preset').value;if(v==='custom'){$('w').focus();return}[$('w').value,$('h').value]=v.split('x');setRatio();refilter()};
+$('preset').onchange=()=>{const v=$('preset').value;if(v==='custom'){$('w').focus();return}[$('w').value,$('h').value]=v.split('x').map(n=>+n||'');setRatio();refilter()};
 $('w').oninput=$('h').oninput=resize;
 $('lock').onchange=()=>{if($('lock').checked)setRatio();refilter()};
 $('shape').onchange=$('rot').onchange=refilter;
-$('sort').onchange=()=>{save();S.limit=BATCH;scrollTo(0,0);render();if(!S.done)scan(S)};
+$('sort').onchange=()=>{
+  /* Big "newest" searches are fetched differently, so switching to or from one starts over. */
+  if((S.mode==='new')!==($('sort').value==='new')&&(S.all===null||S.all>CAP)) return start();
+  save();S.limit=BATCH;scrollTo(0,0);render();if(!S.done)scan(S)};
 $('tagform').onsubmit=e=>{e.preventDefault();const t=$('tag').value;$('tag').value='';addTag(t)};
 $('y1').onchange=$('y2').onchange=start;
 /* The title puts every setting back to its default. Ctrl-click and the like still open a new tab. */
 $('home').onclick=e=>{
   if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey) return;
   e.preventDefault();clearTimeout(timer);
-  $('form').reset();$('tagform').reset();tags=[];setRatio();start();
+  $('form').reset();$('tagform').reset();tags=[];ratio=16/9;start();
 };
 function more(force){
   const s=S;
