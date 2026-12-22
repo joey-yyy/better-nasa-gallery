@@ -46,6 +46,7 @@ label>*{color:var(--ink);font-size:18px}
 .tile{position:relative;height:230px;padding:0;border:0;background:var(--panel);cursor:pointer;overflow:hidden;border-radius:3px}
 .tile img{width:100%;height:100%;object-fit:cover;display:block}
 .tile span{position:absolute;inset:auto 0 0;padding:36px 10px 8px;text-align:left;font-size:15px;line-height:1.35;background:linear-gradient(transparent,#0009 40%,#000d);color:#fff}
+.tile .src{inset:8px auto auto 8px;padding:2px 8px;border-radius:4px;background:#000c;font-size:14px;line-height:1.4}
 .tile b{display:block;font-size:17px;font-variant-numeric:tabular-nums}
 .tile i{display:block;font-style:normal;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile small{display:flex;justify-content:space-between;gap:8px;font-size:15px;color:#ccc;white-space:nowrap}
@@ -171,7 +172,7 @@ const fmt=n=>n.toLocaleString();
 const https=u=>u.replace(/^http:/,'https:').replace(/[ +#?]/g,encodeURIComponent);
 /* Titles and descriptions can contain HTML tags and entities. */
 const plain=t=>/[<&]/.test(t)?new DOMParser().parseFromString(t.replace(/<br\b[^>]*>|<\/p>/gi,'\n'),'text/html').body.textContent:t;
-const bytes=b=>!b?'':b>=1e6?(b/1e6).toFixed(b<1e7?1:0)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
+const bytes=b=>!b?'':b>=1e9?(b/1e9).toFixed(1)+' GB':b>=1e6?(b/1e6).toFixed(b<1e7?1:0)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
 
 /* ---------- download counts ---------- */
@@ -261,7 +262,7 @@ function parse(raw){
   if(orig&&orig.w&&copy&&(orig.w-orig.h)*(copy.w-copy.h)<0&&Math.abs(Math.log(orig.w/orig.h*copy.w/copy.h))<.05) [orig.w,orig.h]=[orig.h,orig.w];
   const sized=links.filter(l=>l.w&&l.h).sort((a,b)=>b.w*b.h-a.w*a.h);
   const best=orig&&orig.w?orig:sized[0];
-  return {id:d.nasa_id,rec:d,file:raw.href?https(raw.href).replace(/[^/]*$/,'metadata.json'):'',title:plain(d.title||'').replace(/\s+/g,' ').trim()||d.nasa_id,desc:d.description||'',date:d.date_created||'',when:(d.date_created||'')>TOMORROW?'':d.date_created||'',center:d.center||'',by:d.photographer||d.secondary_creator||'',
+  return {id:d.nasa_id,esa:!!raw.esa,rec:d,file:raw.href?https(raw.href).replace(/[^/]*$/,'metadata.json'):'',title:plain(d.title||'').replace(/\s+/g,' ').trim()||d.nasa_id,desc:d.description||'',date:d.date_created||'',when:(d.date_created||'')>TOMORROW?'':d.date_created||'',center:d.center||'',by:d.photographer||d.secondary_creator||'',
     tags:[...new Set((d.keywords||[]).flatMap(k=>String(k).split(/[,;]/)).map(k=>k.trim()).filter(Boolean))],
     links,orig,dim:best?{w:best.w,h:best.h}:{w:0,h:0},
     exact:!orig||!!orig.w,   // false: NASA lists no size for the original yet
@@ -410,7 +411,7 @@ async function toPng(it){
     const res=await new Promise((ok,bad)=>{w.onmessage=e=>ok(e.data);w.onerror=()=>bad(Error('failed'));w.postMessage(buf,[buf])});
     if(res.error) throw Error(res.error);
     const link=URL.createObjectURL(res.png);
-    el('a',{href:link,download:it.id.replace(/[\\/:*?"<>|]/g,'_')+'.png'}).click();
+    el('a',{href:link,download:bare(it).replace(/[\\/:*?"<>|]/g,'_')+'.png'}).click();
     setTimeout(()=>URL.revokeObjectURL(link),60000);
     hit(it);say('Saved, '+bytes(res.png.size));
   }catch(e){say(e.message==='unsupported'?'Can’t convert this kind':'Failed, try again')}
@@ -431,7 +432,7 @@ function measure(it){
    (Its collection.json has it too, but is sometimes served without CORS headers.) */
 function locate(it){
   return it.loc||=(async()=>{
-    if(!it.orig) return;
+    if(!it.orig||it.esa) return;
     try{
       const r=await fetch('https://images-api.nasa.gov/asset/'+encodeURIComponent(it.id));if(!r.ok) throw 0;
       const u=(await r.json()).collection.items.map(x=>x.href).find(u=>/~orig\.\w+$/i.test(u));
@@ -440,6 +441,62 @@ function locate(it){
   })();
 }
 async function pool(list,n,fn){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<list.length)await fn(list[i++])}))}
+
+/* ---------- ESA/Hubble ---------- */
+/* About 5,500 images, so the whole list is loaded once and searched here. It's a file in this
+   repo; when that's over a week old, ESA/Hubble's own feed adds anything newer. */
+const ESA='https://esahubble.org/',ESACDN='https://cdn.esahubble.org/archives/images/';
+let esaList=null;
+const esaLoad=()=>esaList||=(async()=>{
+  const d=await (await fetch('esahubble/images.json')).json();
+  if(Date.now()-new Date(d.built)>7*864e5) try{
+    const [{compact},feed]=await Promise.all([import('./esahubble/compact.mjs'),fetch(ESA+'images/d2d/',{signal:AbortSignal.timeout(4000)}).then(r=>r.json())]);
+    const had=new Set(d.images.map(i=>i[0]));
+    d.images.unshift(...feed.Collections.filter(c=>!had.has(c.ID)).map(compact));
+  }catch{}
+  return d.images.map(([id,title,desc,credit,date,tags,w,h,ext,size,large,screen])=>{
+    const jpg=(dir,o)=>({href:`${ESACDN}${dir}/${id}.jpg`,render:'image',...o}),r=Math.min(1,1280/w);
+    return {esa:true,title:norm(title),tags:norm(tags.join(' ')),text:norm([title,...tags,desc,credit,id].join(' ')),
+      data:[{nasa_id:'esahubble:'+id,title,description:desc,date_created:date,center:'ESA/Hubble',photographer:credit,keywords:tags}],
+      links:[{href:`${ESA}media/archives/images/original/${id}.${ext}`,render:'image',rel:'canonical',width:w,height:h,size},
+        ...(large?[jpg('large',{rel:'alternate',width:w,height:h,size:large})]:[]),
+        jpg('screen',{rel:'alternate',width:Math.round(w*r),height:Math.round(h*r),size:screen}),jpg('thumb300y',{rel:'preview'})]};
+  });
+})().catch(e=>{esaList=null;throw e});
+esaLoad().catch(()=>{});
+/* Like NASA's search, every word has to match. Plurals count, and words in the title rank highest. */
+const forms=w=>[...new Set([w,w+'s',w+'es',w+'e',w.replace(/(s|e)$/,''),w.replace(/es$/,''),w.replace(/y$/,'ies'),w.replace(/ies$/,'y')])].filter(x=>x.length>1||x===w).map(x=>` ${x} `);
+function esaFind(list,s){
+  const words=(s.q.replace(/[“”]/g,'"').match(/"[^"]+"|[^\s"]+/g)||[]).map(w=>norm(w).trim()).filter(w=>w&&!/^(a|an|and|the|of|in|on|at|for|to)$/.test(w)).map(forms),all=norm(s.q);
+  const out=[];
+  for(const r of list){
+    const y=+r.data[0].date_created.slice(0,4);
+    if((s.y1&&y<+s.y1)||(s.y2&&y>+s.y2)||!words.every(f=>f.some(x=>r.text.includes(x)))) continue;
+    let n=words.length&&r.title.includes(all)?5:0;
+    for(const f of words) n+=f.some(x=>r.title.includes(x))?3:f.some(x=>r.tags.includes(x))?2:0;
+    out.push([n,r]);
+  }
+  return out.sort((a,b)=>b[0]-a[0]).map(x=>x[1]).filter(r=>tagged({tags:r.data[0].keywords},s.tags));   // newest first within a score, as listed
+}
+/* In NASA's own order, spread ESA/Hubble's matches evenly among NASA's. */
+function blend(s,items){
+  if(!s.esa.length||!items.length||s.years.length||s.filling) return items;
+  const out=[];
+  for(let i=0;i<items.length;i+=PER){
+    const part=items.slice(i,i+PER),n=Math.min(s.esa.length,Math.max(s.q||s.tags.length?10:3,Math.min(50,Math.round(PER*s.esaN/((s.all||s.total||PER)+s.esaN)))));
+    const mine=s.esa.splice(0,n),gap=part.length/mine.length;
+    part.forEach((x,k)=>{out.push(x);while(mine.length&&k+1>=gap*(n-mine.length+.5))out.push(mine.shift())});
+    out.push(...mine);
+  }
+  return out;
+}
+/* When sorting, they only need to be there: all at once, or with their year. */
+function takeEsa(s){
+  const [from,to]=s.years[s.yi]||[];
+  if(!s.years.length&&!sorted()) return;
+  const now=s.esa.filter(r=>{const y=+r.data[0].date_created.slice(0,4);return !((from&&y<+from)||(to&&y>+to))});
+  s.esa=s.esa.filter(r=>!now.includes(r));take(s,now,false);
+}
 
 async function getPage(s,page,size=PER,tag=s.tag,more={}){
   const p=new URLSearchParams({media_type:'image',page_size:size,page});
@@ -508,7 +565,7 @@ async function fill(s){
   if(missing(s)>s.want*.01) s.cut=true;
 }
 function take(s,items,own=true){
-  for(const raw of items){
+  for(const raw of own?blend(s,items):items){
     let it=parse(raw);if(!it) continue;
     if(s.seen.has(it.id)) it=s.seen.get(it.id);
     else{
@@ -516,7 +573,7 @@ function take(s,items,own=true){
       if(d){[it.orig.w,it.orig.h]=d;it.dim={w:d[0],h:d[1]};it.exact=true}
       s.seen.set(it.id,it);s.checked++;if(tagged(it,s.tags))s.items.push(it);
     }
-    if(own) s.win.set(it.id,it);      // everything in this search or year, for saving
+    if(own&&!it.esa) s.win.set(it.id,it);      // everything in this search or year, for saving
   }
 }
 
@@ -606,7 +663,7 @@ async function showCache(){
 function start(skip){
   save();
   S?.ac.abort();
-  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),ac:new AbortController(),total:null,all:null,years:[],yi:0,want:0,win:new Map(),slack:null,opened:false,dirty:false,saved:false,skip:skip===true,filling:false,cut:false,top:null,rank:null,mode:$('sort').value,checked:0,items:[],seen:new Map(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
+  S={id:++run,q:$('q').value.trim(),y1:$('y1').value,y2:$('y2').value,page:0,pages:new Map(),esa:null,esaN:0,esaErr:false,ac:new AbortController(),total:null,all:null,years:[],yi:0,want:0,win:new Map(),slack:null,opened:false,dirty:false,saved:false,skip:skip===true,filling:false,cut:false,top:null,rank:null,mode:$('sort').value,checked:0,items:[],seen:new Map(),done:false,busy:false,err:'',limit:BATCH,tags:[...tags],tag:tags.length===1?tags[0]:''};
   $('cskip').checked=S.skip;
   drawTags();
   $('grid').replaceChildren();shown=[];scrollTo(0,0);render();
@@ -617,6 +674,12 @@ async function scan(s){
   s.busy=true;s.err='';s.stop=false;
   try{
     await dimsReady;
+    if(!s.esa){
+      let list=[];
+      try{list=await Promise.race([esaLoad(),new Promise((_,no)=>setTimeout(()=>no(Error('slow')),8000))])}catch{s.esaErr=true}
+      if(s.id!==run) return;
+      s.esa=esaFind(list,s);s.esaN=s.esa.length;
+    }
     if(s.id!==run) return;
     /* NASA treats several tags as "any of", so ask for the rarest one and check the rest here. */
     if(s.tags.length>1&&!s.tag){
@@ -648,6 +711,7 @@ async function scan(s){
       if(s.stop||s.done||(pause&&shown.length>=s.limit)) break;
       if(s.years.length&&pause&&s.checked-before>=CAP){s.stop=true;break}   // few matches: ask before going on
       if(!s.opened){
+        takeEsa(s);
         const whole=await reopen(s);
         if(s.id!==run) return;
         s.opened=true;
@@ -664,6 +728,7 @@ async function scan(s){
         /* Downloaded images come first, looked up one by one. The rest follow in NASA's order. */
         const got=new Map(),ids=s.top.slice(0,BATCH);
         await pool(ids,AHEAD,async id=>{
+          if(id.startsWith('esahubble:')){got.set(id,s.esa.filter(r=>r.data[0].nasa_id===id));return}
           try{got.set(id,(await getPage(s,1,1,s.tag,{nasa_id:id})).items)}catch(e){if(!e.rejected)throw e}
         });
         if(s.id!==run) return;
@@ -688,7 +753,7 @@ async function scan(s){
 function nextYear(s){
   keep(s,true);
   if(s.yi+1<s.years.length){s.yi++;s.page=0;s.total=null;s.win=new Map();s.slack=null;s.opened=false;s.pages.clear()}
-  else s.done=true;
+  else{take(s,s.esa.splice(0),false);s.done=true}
 }
 /* A true "largest" or "newest" order needs every result, so sorting scans them all. */
 const sorted=()=>['big','new'].includes($('sort').value);
@@ -718,10 +783,10 @@ const dimText=it=>it.dim.w?(it.exact?'':'At least ')+`${fmt(it.dim.w)} × ${fmt(
 const dayText=d=>{const t=new Date(d);return isNaN(t)?'':t.toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'})};
 function tile(it){
   if(it.el){it.el.querySelector('b').textContent=dimText(it);return it.el}
-  const t=it.links.find(l=>/~small\./.test(l.url))||it.links.find(l=>l.thumb)||it.links.find(l=>!l.orig)||it.links[0];
+  const t=it.links.find(l=>/~small\.|\/thumb300y\//.test(l.url))||it.links.find(l=>l.thumb)||it.links.find(l=>!l.orig)||it.links[0];
   const r=Math.min(2.6,Math.max(.6,it.dim.w&&it.dim.h?it.dim.w/it.dim.h:1.4));
   const img=el('img',{loading:'lazy',decoding:'async',alt:it.title});img.src=t.url;
-  const b=el('button',{type:'button',className:'tile'},img,el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title}),el('small',{},el('time',{textContent:dayText(it.date)}),el('em',{innerHTML:'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><u></u>'}))));
+  const b=el('button',{type:'button',className:'tile'},img,...(it.esa?[el('span',{className:'src',textContent:'ESA/Hubble'})]:[]),el('span',{},el('b',{textContent:dimText(it)}),el('i',{textContent:it.title}),el('small',{},el('time',{textContent:dayText(it.date)}),el('em',{innerHTML:'<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></svg><u></u>'}))));
   b.style.flex=`${r*100} 1 ${r*(innerWidth<700?150:210)}px`;
   b.onclick=()=>open(shown.indexOf(it));
   it.el=b;badge(it);
@@ -751,12 +816,13 @@ function render(){
   const st=$('status'),out=[];
   if(s.all===null&&!s.err) out.push(el('span',{textContent:'Searching…'}));
   else if(s.all!==null){
-    out.push(el('span',{},el('b',{textContent:fmt(list.length)}),` found in the ${s.years.length&&s.mode==='new'?'newest':'first'} ${fmt(s.checked)} of ${fmt(s.all)} images`));
+    out.push(el('span',{},el('b',{textContent:fmt(list.length)}),` found in the ${s.years.length&&s.mode==='new'?'newest':'first'} ${fmt(s.checked)} of ${fmt(s.all+s.esaN)} images`));
     if(s.busy) out.push(el('span',{textContent:s.left?`Measuring ${fmt(s.left)} originals…`:s.filling?'Checking for missed images…':s.years.length&&s.years[s.yi][0]===s.years[s.yi][1]?`Sorting ${s.years[s.yi][0]}…`:'Looking for more…'}),el('button',{type:'button',textContent:'Stop',onclick:()=>{s.stop=true}}));
     const bad=s.items.filter(it=>it.failed&&kindOk(it,f)&&!passes(it,f)).length;
     if(bad) out.push(el('span',{},`${fmt(bad)} couldn’t be measured `,el('button',{type:'button',textContent:s.unk?'Hide them':'Show them',onclick:()=>{s.unk=!s.unk;render()}})));
   }
   if(s.saved&&!s.err) out.push(el('span',{textContent:'Using saved results'}));
+  if(s.esaErr&&!s.err) out.push(el('span',{textContent:'ESA/Hubble’s images couldn’t be loaded'}));
   if(s.err) out.push(el('span',{},s.err+' ',el('button',{type:'button',textContent:'Try again',onclick:()=>scan(s)})));
   st.replaceChildren(...out);
   $('more').hidden=s.busy||s.done||!!s.err||!s.stop;
@@ -786,15 +852,19 @@ function common(list){
 }
 
 /* ---------- viewer ---------- */
+const bare=it=>it.id.replace(/^esahubble:/,'');
 function nav(){$('prev').disabled=at<1;$('next').disabled=at>=shown.length-1}
 async function open(i){
   at=i;const it=shown[i];if(!it) return;
   const pick=k=>it.links.find(l=>l.url.includes('~'+k+'.'));
-  const v=pick('large')||pick('medium')||it.links.filter(l=>!isTif(l.url)).sort((a,b)=>b.orig-a.orig||b.w-a.w)[0]||it.links[0];
+  const v=it.links.find(l=>l.url.includes('/screen/'))||pick('large')||pick('medium')||it.links.filter(l=>!isTif(l.url)).sort((a,b)=>b.orig-a.orig||b.w-a.w)[0]||it.links[0];
   $('big').src='';$('big').src=v.url;$('big').alt=it.title;
   $('dt').textContent=it.title;$('dd').textContent=plain(it.desc).trim();
-  $('dm').textContent=[it.date.slice(0,10),it.center,it.by,it.id].filter(Boolean).join(' · ');
-  $('dl').href='https://images.nasa.gov/details/'+encodeURIComponent(it.id);
+  $('dm').textContent=[it.date.slice(0,10),it.center,it.esa?'':it.by,bare(it)].filter(Boolean).join(' · ');
+  /* ESA/Hubble asks for the full credit, clearly shown with the image. */
+  if(it.esa) $('dm').append(el('br'),'Credit: '+it.by+' (',el('a',{href:'https://creativecommons.org/licenses/by/4.0/',target:'_blank',rel:'noopener',textContent:'CC BY 4.0'}),')');
+  $('dl').href=it.esa?ESA+'images/'+bare(it)+'/':'https://images.nasa.gov/details/'+encodeURIComponent(it.id);
+  $('dl').textContent='View on '+(it.esa?'esahubble.org':'images.nasa.gov');
   $('dtags').replaceChildren(...it.tags.map(t=>el('button',{type:'button',className:'chip'+(tags.some(x=>norm(x)===norm(t))?' on':''),textContent:t,onclick:()=>addTag(t)})));
   nav();if(i>=shown.length-5) more();
   sizes(it);details(it);
@@ -826,6 +896,10 @@ function fileData(it){
 }
 async function details(it){
   /* The title, description and tags are already shown beside this. */
+  if(it.esa){
+    $('meta').replaceChildren(el('h3',{textContent:'Metadata'}),rows([['ESA/Hubble ID',bare(it)],['Published',it.date.slice(0,10)],['Credit',it.by],['License','Creative Commons Attribution 4.0 International']]));
+    return;
+  }
   const d=it.rec,rec=[['NASA ID',d.nasa_id],['Date created',d.date_created&&d.date_created.replace(/T00:00:00Z$/,'').replace('T',' ').replace('Z',' UTC')],['Center',d.center],['Location',d.location],['Photographer',d.photographer],['Secondary creator',d.secondary_creator],['Album',d.album],['Media type',d.media_type]];
   const known=new Set(['title','description','keywords','nasa_id','date_created','center','location','photographer','secondary_creator','album','media_type']);
   for(const k in d) if(!known.has(k)&&!(k==='description_508'&&value(d[k])===value(d.description))) rec.push([k==='description_508'?'Accessible description':label(k),d[k]]);
@@ -855,11 +929,12 @@ function sizes(it){
     const k=l.w+'x'+l.h+isTif(l.url);      // a JPG as big as the TIF is still worth offering
     if(l.w&&seen.has(k)) return false;seen.add(k);return true;
   }).map(l=>{
-    const name=l.orig?'Original':(l.url.match(/~(\w+)\.\w+$/)?.[1]||'image').replace(/^./,c=>c.toUpperCase());
+    const name=l.orig?'Original':(l.url.match(/~(\w+)\.\w+$|\/images\/(large|screen)\//)?.slice(1).find(Boolean)||'image').replace(/^./,c=>c.toUpperCase());
     const ext=l.url.split('.').pop().toUpperCase();
     return el('a',{href:l.url,target:'_blank',rel:'noopener',onclick:()=>hit(it),onauxclick:e=>{if(e.button===1)hit(it)}},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
   }));
-  if(it.orig&&isTif(it.orig.url)) $('sizes').firstChild.after(el('button',{type:'button',id:'topng',title:'Converts the full-size TIF in your browser, with no loss of quality',onclick:()=>toPng(it)},el('span',{},'Original ',el('small',{textContent:'as PNG'})),el('span',{textContent:it.png||'Convert and save'})));
+  /* Bigger ones could use up the browser's memory. */
+  if(it.orig&&isTif(it.orig.url)&&!(it.orig.w*it.orig.h>12e7)&&!(it.orig.size>6e8)) $('sizes').firstChild.after(el('button',{type:'button',id:'topng',title:'Converts the full-size TIF in your browser, with no loss of quality',onclick:()=>toPng(it)},el('span',{},'Original ',el('small',{textContent:'as PNG'})),el('span',{textContent:it.png||'Convert and save'})));
 }
 $('prev').onclick=()=>open(at-1);$('next').onclick=()=>open(at+1);$('close').onclick=()=>$('dlg').close();
 $('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').close()};
