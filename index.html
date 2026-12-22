@@ -61,8 +61,9 @@ dialog::backdrop{background:#000c}
 .info{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:12px 32px;padding:20px}
 .info h2{margin:0 0 4px;font-size:27px;line-height:1.25;overflow-wrap:anywhere}
 .info p{margin:0 0 10px;max-width:70ch;overflow-wrap:anywhere;white-space:pre-line}.meta{color:var(--dim);font-size:16px}
-#sizes a{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;font-variant-numeric:tabular-nums}
-#sizes a:hover{text-decoration:underline}#sizes small{color:var(--dim);font-size:15px}
+#sizes a,#topng{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;font-variant-numeric:tabular-nums}
+#topng{width:100%;border-width:0 0 1px;background:none;color:var(--hot);font:inherit;text-align:left;cursor:pointer}
+#sizes a:hover,#topng:hover{text-decoration:underline}#sizes small{color:var(--dim);font-size:15px}
 #ratio,#count{display:flex;justify-content:space-between;gap:12px;margin:0;padding:10px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 #ratio span,#ratio small,#count span{color:var(--dim)}#ratio small{font-size:15px}
 #meta{font-size:16px;line-height:1.35}
@@ -258,7 +259,7 @@ function parse(raw){
 
 /* NASA leaves the original's size out of many records. Start loading the
    original, read its dimensions as soon as the header arrives, then cancel. */
-function probe(url){
+function probeImage(url){
   return new Promise(done=>{
     const im=new Image(),t0=Date.now();
     const end=()=>{
@@ -271,9 +272,143 @@ function probe(url){
     im.src=url;
   });
 }
+/* ---------- TIF files ---------- */
+/* Browsers can't open these, so read them here. NASA's servers cache one reply per address for
+   everyone, and it lacks CORS headers if an ordinary link asked first. They ignore ?anything, but
+   the same address with a letter escaped is cached separately, so try that one first. */
+const isTif=u=>/\.tiff?$/i.test(u);
+async function getTif(url,opt){
+  let e;
+  for(const u of [url.replace(/~orig(?=\.\w+$)/,'%7Eori%67'),url]) try{const r=await fetch(u,opt);if(r.ok) return r;e=Error('HTTP '+r.status)}catch(x){e=x}
+  throw e;
+}
+/* The size is in the file's directory, which can be at either end, so fetch only that part. */
+async function probeTif(url){
+  try{
+    const part=async(from,n)=>{
+      const r=await getTif(url,{headers:{Range:`bytes=${from}-${from+n-1}`},cache:'no-store'});
+      if(r.status!==206){r.body.cancel();throw 0}
+      return new DataView(await r.arrayBuffer());
+    };
+    let v=await part(0,16384);const le=v.getUint16(0)===0x4949;
+    if(v.getUint16(2,le)!==42) return null;
+    let o=v.getUint32(4,le);
+    if(o+2>v.byteLength||o+2+v.getUint16(o,le)*12>v.byteLength){v=await part(o,8192);o=0}
+    const t={};
+    for(let i=0,n=v.getUint16(o,le);i<n&&o+14+i*12<=v.byteLength;i++){const p=o+2+i*12;t[v.getUint16(p,le)]=v.getUint16(p+2,le)===3?v.getUint16(p+8,le):v.getUint32(p+8,le)}
+    return t[256]&&t[257]?(t[274]>4?{w:t[257],h:t[256]}:{w:t[256],h:t[257]}):null;
+  }catch{return null}
+}
+/* Runs in a worker: TIF in, PNG out, with every pixel and the color profile kept. */
+function tifWorker(){
+  const no=why=>{throw Error(why)};
+  function lzw(src,out){
+    const start=new Uint32Array(4097),len=new Uint16Array(4097);
+    let bits=0,n=0,i=0,o=0,size=9,next=258,ps=0,pl=0;
+    for(;;){
+      while(n<size){if(i>=src.length) return;bits=(bits<<8|src[i++])>>>0;n+=8}
+      const c=bits>>>(n-size)&(1<<size)-1;n-=size;bits&=(1<<n)-1;
+      if(c===257) return;
+      if(c===256){size=9;next=258;pl=0;continue}
+      if(pl&&next<4097){start[next]=ps;len[next++]=pl+1}
+      const at=o;
+      if(c<256){out[o++]=c;pl=1}
+      else{if(c>=next) no('damaged');let f=start[c];pl=len[c];for(let k=0;k<pl;k++)out[o++]=out[f++]}
+      ps=at;
+      if(next>=(1<<size)-1-(pl?0:1)&&size<12) size=next+1>=2048?12:next+1>=1024?11:next+1>=512?10:9;
+      if(o>=out.length) return;
+    }
+  }
+  function packbits(src,out){
+    for(let i=0,o=0;i<src.length&&o<out.length;){const n=src[i++]<<24>>24;if(n>=0){out.set(src.subarray(i,i+n+1).subarray(0,out.length-o),o);i+=n+1;o+=n+1}else if(n>-128){out.fill(src[i++],o,o+=1-n)}}
+  }
+  const flow=async(data,s)=>new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(s)).arrayBuffer());
+  const TABLE=Uint32Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xedb88320^n>>>1:n>>>1;return n});
+  function chunk(type,data){
+    const b=new Uint8Array(data.length+12),v=new DataView(b.buffer);let c=~0;
+    v.setUint32(0,data.length);for(let i=0;i<4;i++)b[4+i]=type.charCodeAt(i);b.set(data,8);
+    for(let i=4,e=b.length-4;i<e;i++)c=TABLE[(c^b[i])&255]^c>>>8;
+    v.setUint32(b.length-4,~c);return b;
+  }
+  async function convert(buf){
+    const v=new DataView(buf),u8=new Uint8Array(buf),le=v.getUint16(0)===0x4949,t={},SZ={1:1,2:1,3:2,4:4,6:1,7:1};
+    if(v.getUint16(2,le)!==42) no('unsupported');
+    const ifd=v.getUint32(4,le);
+    for(let i=0,n=v.getUint16(ifd,le);i<n;i++){
+      const p=ifd+2+i*12,ty=v.getUint16(p+2,le),z=SZ[ty],c=v.getUint32(p+4,le);if(!z) continue;
+      const at=z*c>4?v.getUint32(p+8,le):p+8;
+      t[v.getUint16(p,le)]=z===1?u8.subarray(at,at+c):Array.from({length:c},(_,k)=>z===2?v.getUint16(at+k*2,le):v.getUint32(at+k*4,le));
+    }
+    const g=(k,d)=>t[k]?t[k][0]:d,w=g(256),h=g(257),comp=g(259,1),photo=g(262,1),spp=g(277,1),bits=g(258,1),planes=g(284,1)===2?spp:1,B=bits/8;
+    if(![1,5,8,32946,32773].includes(comp)||![8,16].includes(bits)||photo>3||(t[339]&&g(339)!==1)||![1,2].includes(g(317,1))||g(266,1)!==1||(photo===2?spp<3:false)) no('unsupported');
+    const px=B*spp/planes,row=w*px,tiled=!!t[322],tw=tiled?g(322):w,th=tiled?g(323):Math.min(g(278,h),h),off=t[324]||t[273],cnt=t[325]||t[279],across=Math.ceil(w/tw),per=across*Math.ceil(h/th);
+    const raw=new Uint8Array(w*h*B*spp),full=w*B*spp;
+    for(let k=0;k<off.length&&k<per*planes;k++){
+      const pl=k/per|0,q=k%per,x0=(q%across)*tw,y0=(q/across|0)*th,rows=tiled?th:Math.min(th,h-y0),rb=tw*px,src=u8.subarray(off[k],off[k]+cnt[k]);
+      let d=new Uint8Array(rb*rows);
+      if(comp===1) d.set(src.subarray(0,d.length));else if(comp===5) lzw(src,d);else if(comp===32773) packbits(src,d);else d.set((await flow(src,new DecompressionStream('deflate'))).subarray(0,d.length));
+      if(B===2&&le) for(let i=0;i<d.length;i+=2){const a=d[i];d[i]=d[i+1];d[i+1]=a}      // PNG is big-endian
+      if(g(317,1)===2) for(let y=0;y<rows;y++) for(let i=y*rb+px,e=(y+1)*rb;i<e;i+=B){
+        if(B===1) d[i]+=d[i-px];else{const n=(d[i]<<8|d[i+1])+(d[i-px]<<8|d[i-px+1]);d[i]=n>>8;d[i+1]=n}
+      }
+      const cw=Math.min(tw,w-x0)*px;
+      for(let y=0;y<rows&&y0+y<h;y++){
+        const line=d.subarray(y*rb,y*rb+cw),to=(y0+y)*full;
+        if(planes===1) raw.set(line,to+x0*px);
+        else for(let i=0,o=to+(x0*spp+pl)*B;i<cw;i+=B,o+=spp*B){raw[o]=line[i];if(B===2)raw[o+1]=line[i+1]}
+      }
+    }
+    /* Keep gray or RGB, plus real transparency; drop any other extra channels. */
+    const base=photo===2?3:1,alpha=spp>base&&g(338)===2,pal=photo===3,out=pal?3:base+(alpha?1:0),OB=pal?1:B,line=w*out*OB,bpp=out*OB,turn=g(274,1);
+    if(pal&&(B!==1||!t[320])) no('unsupported');
+    if(turn>1&&turn!==3) no('unsupported');
+    let img=raw;
+    if(pal||out!==spp){
+      img=new Uint8Array(line*h);
+      for(let i=0,a=0,o=0;i<w*h;i++,a+=spp*B) if(pal){const c=raw[a];for(let k=0;k<3;k++)img[o++]=t[320][c+k*256]>>8}else for(let k=0;k<bpp;k++)img[o++]=raw[a+k];
+    }
+    if(photo===0) for(let i=0;i<img.length;i++) if(!alpha||i%bpp<B) img[i]^=255;
+    if(turn===3) for(let a=0,b=img.length-bpp;a<b;a+=bpp,b-=bpp) for(let k=0;k<bpp;k++){const x=img[a+k];img[a+k]=img[b+k];img[b+k]=x}
+    const f=new Uint8Array((line+1)*h);
+    for(let y=0,o=0;y<h;y++){
+      f[o++]=4;                                   // Paeth filter, which suits photos
+      for(let x=0,i=y*line;x<line;x++,i++){
+        const a=x>=bpp?img[i-bpp]:0,b=y?img[i-line]:0,c=y&&x>=bpp?img[i-line-bpp]:0,pa=Math.abs(b-c),pb=Math.abs(a-c),pc=Math.abs(a+b-2*c);
+        f[o++]=img[i]-(pa<=pb&&pa<=pc?a:pb<=pc?b:c);
+      }
+    }
+    const head=new Uint8Array(13),hv=new DataView(head.buffer);hv.setUint32(0,w);hv.setUint32(4,h);head[8]=OB*8;head[9]=(out>2?2:0)+(out===2||out===4?4:0);
+    const parts=[new Uint8Array([137,80,78,71,13,10,26,10]),chunk('IHDR',head)],zip=d=>flow(d,new CompressionStream('deflate'));
+    if(t[34675]){const z=await zip(t[34675]),c=new Uint8Array(z.length+5);c.set([73,67,67,0,0]);c.set(z,5);parts.push(chunk('iCCP',c))}
+    parts.push(chunk('IDAT',await zip(f)),chunk('IEND',new Uint8Array()));
+    return new Blob(parts,{type:'image/png'});
+  }
+  onmessage=async e=>{try{postMessage({png:await convert(e.data)})}catch(x){postMessage({error:x.message})}};
+}
+async function toPng(it){
+  const say=t=>{it.png=t;if(shown[at]===it&&$('topng'))$('topng').lastChild.textContent=t};
+  if(it.converting) return;
+  it.converting=true;let url,w;
+  try{
+    say('Starting…');await locate(it);
+    const r=await getTif(it.orig.url),total=+r.headers.get('Content-Length')||it.orig.size,parts=[];let n=0;
+    for(const rd=r.body.getReader();;){const x=await rd.read();if(x.done)break;parts.push(x.value);n+=x.value.length;say(total?`Downloading ${Math.min(99,n/total*100|0)}%`:'Downloading…')}
+    say('Converting…');
+    const buf=await new Blob(parts).arrayBuffer();
+    url=URL.createObjectURL(new Blob([`(${tifWorker})()`],{type:'text/javascript'}));w=new Worker(url);
+    const res=await new Promise((ok,bad)=>{w.onmessage=e=>ok(e.data);w.onerror=()=>bad(Error('failed'));w.postMessage(buf,[buf])});
+    if(res.error) throw Error(res.error);
+    const link=URL.createObjectURL(res.png);
+    el('a',{href:link,download:it.id.replace(/[\\/:*?"<>|]/g,'_')+'.png'}).click();
+    setTimeout(()=>URL.revokeObjectURL(link),60000);
+    hit(it);say('Saved, '+bytes(res.png.size));
+  }catch(e){say(e.message==='unsupported'?'Can’t convert this kind':'Failed, try again')}
+  finally{w?.terminate();if(url)URL.revokeObjectURL(url);it.converting=false}
+}
+
 function measure(it){
   return it.job||=(async()=>{
-    const url=it.orig.url;
+    const probe=u=>isTif(u)?probeTif(u):probeImage(u),url=it.orig.url;
     let d=await probe(url);
     if(!d){await locate(it);if(it.orig.url!==url)d=await probe(it.orig.url)}
     if(d){Object.assign(it.orig,d);it.dim=d;it.exact=true;keepDim(it)}
@@ -644,7 +779,7 @@ function nav(){$('prev').disabled=at<1;$('next').disabled=at>=shown.length-1}
 async function open(i){
   at=i;const it=shown[i];if(!it) return;
   const pick=k=>it.links.find(l=>l.url.includes('~'+k+'.'));
-  const v=pick('large')||pick('medium')||it.links.find(l=>l.orig&&!/\.tiff?$/i.test(l.url))||it.links[0];
+  const v=pick('large')||pick('medium')||it.links.filter(l=>!isTif(l.url)).sort((a,b)=>b.orig-a.orig||b.w-a.w)[0]||it.links[0];
   $('big').src='';$('big').src=v.url;$('big').alt=it.title;
   $('dt').textContent=it.title;$('dd').textContent=plain(it.desc).trim();
   $('dm').textContent=[it.date.slice(0,10),it.center,it.by,it.id].filter(Boolean).join(' · ');
@@ -706,12 +841,14 @@ function sizes(it){
   const seen=new Set();
   $('sizes').replaceChildren(...[...it.links].sort((a,b)=>b.orig-a.orig||b.w-a.w).filter(l=>{
     if(l.thumb&&it.links.length>1) return false;
-    const k=l.w+'x'+l.h;if(l.w&&seen.has(k)) return false;seen.add(k);return true;
+    const k=l.w+'x'+l.h+isTif(l.url);      // a JPG as big as the TIF is still worth offering
+    if(l.w&&seen.has(k)) return false;seen.add(k);return true;
   }).map(l=>{
     const name=l.orig?'Original':(l.url.match(/~(\w+)\.\w+$/)?.[1]||'image').replace(/^./,c=>c.toUpperCase());
     const ext=l.url.split('.').pop().toUpperCase();
     return el('a',{href:l.url,target:'_blank',rel:'noopener',onclick:()=>hit(it),onauxclick:e=>{if(e.button===1)hit(it)}},el('span',{},name+' ',el('small',{textContent:[ext,bytes(l.size)].filter(Boolean).join(', ')})),el('span',{textContent:l.w?`${fmt(l.w)} × ${fmt(l.h)}`:it.failed?'Unknown':'Measuring…'}));
   }));
+  if(it.orig&&isTif(it.orig.url)) $('sizes').firstChild.after(el('button',{type:'button',id:'topng',title:'Converts the full-size TIF in your browser, with no loss of quality',onclick:()=>toPng(it)},el('span',{},'Original ',el('small',{textContent:'as PNG'})),el('span',{textContent:it.png||'Convert and save'})));
 }
 $('prev').onclick=()=>open(at-1);$('next').onclick=()=>open(at+1);$('close').onclick=()=>$('dlg').close();
 $('dlg').onclick=e=>{if(e.target===$('dlg'))$('dlg').close()};
